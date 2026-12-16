@@ -683,12 +683,15 @@ const SCHEMA = {
 
 const ROLES = ["Admin", "Manager", "Staff"];
 const SERVICES = ["VAT", "Corporate Tax", "Audit", "Accounting", "Consultancy", "HRMS & Payroll", "Others"];
-const PORTALS = ["NBR", "Sijilat", "LMRA", "SIO", "EmaraTax (FTA)", "MOHRE", "Dubai Economy (DET)", "ICP / GDRFA", "Tally", "Odoo", "Zoho Books", "QuickBooks", "Bank (online banking)", "eGovernment / eKey / UAE Pass", "Other"];
+const PORTALS = ["NBR", "Sijilat", "LMRA", "SIO", "eGovernment / eKey", "EmaraTax (FTA)", "MOHRE", "Dubai Economy (DET)", "ICP / GDRFA", "UAE Pass", "Tally", "Odoo", "Zoho Books", "QuickBooks", "Bank (online banking)", "eGovernment / eKey / UAE Pass", "Other"];
+/* the drop-down offers only the portals of the client's location (older entries keep their saved portal) */
+const COMMON_PORTALS = ["Tally", "Odoo", "Zoho Books", "QuickBooks", "Bank (online banking)", "Other"];
+const PORTALS_BY_LOC = { Bahrain: ["NBR", "Sijilat", "LMRA", "SIO", "eGovernment / eKey", ...COMMON_PORTALS], UAE: ["EmaraTax (FTA)", "MOHRE", "Dubai Economy (DET)", "ICP / GDRFA", "UAE Pass", ...COMMON_PORTALS] };
 /* default login page per portal; Tally, online banking and Other have none */
 const PORTAL_URLS = { NBR:"https://www.nbr.gov.bh", Sijilat:"https://www.sijilat.bh", LMRA:"https://www.lmra.gov.bh", SIO:"https://www.sio.gov.bh", "EmaraTax (FTA)":"https://eservices.tax.gov.ae", MOHRE:"https://www.mohre.gov.ae", "Dubai Economy (DET)":"https://www.dubaidet.gov.ae", "ICP / GDRFA":"https://icp.gov.ae",
-  Odoo:"https://www.odoo.com/web/login", "Zoho Books":"https://books.zoho.com", QuickBooks:"https://qbo.intuit.com", "eGovernment / eKey / UAE Pass":"https://www.bahrain.bh" };
+  Odoo:"https://www.odoo.com/web/login", "Zoho Books":"https://books.zoho.com", QuickBooks:"https://qbo.intuit.com", "eGovernment / eKey":"https://www.bahrain.bh", "UAE Pass":"https://uaepass.ae" };
 const PORTAL_URL_SET = new Set([...Object.values(PORTAL_URLS), "https://tax.gov.ae"]);
-const PORTAL_ALIASES = [[/emara|^fta$|federal tax/i, "EmaraTax (FTA)"], [/mohre|ministry of human/i, "MOHRE"], [/^det$|dubai econ|ded/i, "Dubai Economy (DET)"], [/icp|gdrfa/i, "ICP / GDRFA"]];
+const PORTAL_ALIASES = [[/emara|^fta$|federal tax/i, "EmaraTax (FTA)"], [/mohre|ministry of human/i, "MOHRE"], [/^det$|dubai econ|ded/i, "Dubai Economy (DET)"], [/icp|gdrfa/i, "ICP / GDRFA"], [/uae ?pass/i, "UAE Pass"], [/^e-?gov|ekey|e-key/i, "eGovernment / eKey"]];
 const LOCATIONS = ["Bahrain", "UAE"];
 const LOC = { Bahrain: { dial:"+973", cur:"BHD", auth:"NBR", ctMonths:15, ctNote:"Bahrain DMTT: 15 months after FY end (18 for first year)" }, UAE: { dial:"+971", cur:"AED", auth:"FTA", ctMonths:9, ctNote:"UAE CT: 9 months after end of tax period" } };
 const DIAL_CODES = [["+973","Bahrain"],["+971","UAE"],["+966","Saudi Arabia"],["+968","Oman"],["+974","Qatar"],["+965","Kuwait"],["+91","India"],["+92","Pakistan"],["+880","Bangladesh"],["+94","Sri Lanka"],["+977","Nepal"],["+63","Philippines"],["+20","Egypt"],["+962","Jordan"],["+961","Lebanon"],["+90","Turkey"],["+44","United Kingdom"],["+1","USA / Canada"],["+49","Germany"],["+33","France"],["+39","Italy"],["+31","Netherlands"],["+41","Switzerland"],["+7","Russia"],["+86","China"],["+852","Hong Kong"],["+65","Singapore"],["+60","Malaysia"],["+62","Indonesia"],["+81","Japan"],["+82","South Korea"],["+61","Australia"],["+64","New Zealand"],["+27","South Africa"],["+234","Nigeria"],["+254","Kenya"]];
@@ -2054,10 +2057,12 @@ MODALS.clientForm = ({ id }) => {
 };
 
 MODALS.credForm = ({ cid, id }) => {
-  const x = id ? data.creds.find(v => v.id === id) : { Title:"NBR" }; const known = PORTALS.includes(x.Title);
+  const cc = clientById(cid); const plist = PORTALS_BY_LOC[locOf(cc)] || PORTALS;
+  const x = id ? data.creds.find(v => v.id === id) : { Title: plist[0] }; const known = PORTALS.includes(x.Title);
+  const shown = known && !plist.includes(x.Title) ? [x.Title, ...plist] : plist;
   return `<form class="modal" data-form="cred" data-c="${cid}" data-id="${id || ""}">${mHead((id ? "Edit login" : "Add login") + " — " + esc(clientById(cid).Title))}
   <div class="mb"><div class="form">
-    <label>Portal / system<select class="in" name="Portal" data-act="portalPick">${opt(PORTALS, known ? x.Title : "Other")}</select></label>
+    <label>Portal / system<select class="in" name="Portal" data-act="portalPick">${opt(shown, known ? x.Title : "Other")}</select></label>
     <label>Name (if Other)<input class="in" name="PortalOther" value="${known ? "" : esc(x.Title)}" placeholder="e.g. Bank ABC, Zoho"></label>
     <label>Username / ID<input class="in" name="Username" value="${esc(x.Username)}" autocomplete="off"></label>
     <label>Password<input class="in secret" name="Pwd" value="${esc(x.Pwd)}" autocomplete="new-password"></label>
