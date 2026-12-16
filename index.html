@@ -628,6 +628,19 @@ table.tbl tr.net td,.fsheet tr.net td.pl{background:color-mix(in srgb,var(--vt-a
 .cov-r dd a{color:var(--accent-ink);text-decoration:none}.cov-r dd a:hover{text-decoration:underline}
 .cov-notes div{white-space:pre-wrap;color:var(--ink)}
 @media (max-width:760px){.cov-strip{grid-template-columns:1fr 1fr}.cov-stat.wide{grid-column:1/-1}.cov-grid{grid-template-columns:1fr}.cov-r{grid-template-columns:120px 1fr}.modal .mb{padding:16px}}
+
+/* ---------- windows open as pages inside the tool ---------- */
+.mwrap.pg{position:fixed;top:0;bottom:0;left:232px;right:0;background:var(--bg)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;padding:22px 28px 60px!important;display:block!important;overflow:auto;animation:pgIn .16s ease-out!important}
+.mwrap.pg:has(~ .mwrap.pg){display:none!important}
+@keyframes pgIn{from{opacity:0;transform:translateX(10px)}}
+.mwrap.pg>.modal{max-width:1240px!important;width:100%;margin:0;border-radius:18px;box-shadow:0 1px 3px rgba(5,12,40,.06),0 10px 30px rgba(5,12,40,.06)!important;animation:none!important}
+.mwrap.pg>.modal>.mh{position:sticky;top:-22px;z-index:3;border-radius:18px 18px 0 0;flex-wrap:wrap}
+.mwrap.pg .mh .x{display:none}
+.mwrap.pg .mh .pg-back{all:unset;cursor:pointer;font-size:13px;font-weight:600;color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.28);border-radius:10px;padding:6px 12px;white-space:nowrap}
+.mwrap.pg .mh .pg-back:hover{background:rgba(255,255,255,.26)}
+.mwrap.pg>.modal>.mf{position:sticky;bottom:-60px;z-index:3}
+.mwrap.dlg .pg-back{display:none}
+@media (max-width:760px){.mwrap.pg{left:0;padding:10px!important}.mwrap.pg>.modal>.mh{top:-10px}}
 </style>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.27.0/lib/msal-browser.min.js"></script>
@@ -1886,7 +1899,8 @@ function importPreviewHtml(p){
 function openModal(type, props){ state.modals.push({ type, props: props || {} }); renderModals(); }
 function closeModal(){ state.modals.pop(); renderModals(); }
 function renderModals(){
-  $("#modals").innerHTML = state.modals.map((m, i) => `<div class="mwrap" data-mi="${i}" style="z-index:${50 + i}">${MODALS[m.type](m.props)}</div>`).join("");
+  /* every window opens as a page inside the tool (beside the menu); only a yes/no confirmation stays a small dialog */
+  $("#modals").innerHTML = state.modals.map((m, i) => `<div class="mwrap ${m.type === "confirm" ? "dlg" : "pg"}" data-mi="${i}" style="z-index:${50 + i}">${MODALS[m.type](m.props)}</div>`).join("");
   document.body.style.overflow = state.modals.length ? "hidden" : "";
   const top = state.modals[state.modals.length - 1]; if(top) applySorts($("#modals"), "m:" + top.type + ":" + (state.clientTab || ""));
 }
@@ -1908,7 +1922,8 @@ function wlBlock(rec, ph){ const es = wlParse(rec).reverse();
   return `<div class="full wl"><div class="lbl">Notes / work log <span class="faint" style="font-weight:400">· ${es.length ? es.length + " entr" + (es.length > 1 ? "ies" : "y") : "no entries yet"}</span></div>
     <textarea class="in" name="NewNote" rows="2" placeholder="${esc(ph || "Add a note — saved with your name, date and time")}"></textarea>
     ${es.length ? `<div class="wl-list">${es.map(e => `<div class="wl-e ${e.kind === "s" ? "sys" : ""}"><span class="wl-av">${e.kind === "s" ? "↻" : esc(initials(e.by ? empName(e.by) : "?"))}</span><div style="min-width:0"><div class="wl-h"><b>${esc(e.by ? empName(e.by) : "Earlier note")}</b>${e.at ? ` · ${fmtDT(e.at)}` : ""}</div><div class="wl-t">${esc(e.text)}</div></div></div>`).join("")}</div>` : ""}</div>`; }
-function mHead(title, extra){ return `<div class="mh"><h2>${title}</h2>${extra || ""}<button type="button" class="icon-btn x" data-act="close" aria-label="Close">${I.x}</button></div>`; }
+function mHead(title, extra){ const under = state.modals.length > 1 ? "Back" : "Back to " + (TITLES[state.view] || "list").replace(/<[^>]+>/g, "");
+  return `<div class="mh"><button type="button" class="pg-back" data-act="close" title="Back (Esc)">← ${esc(under)}</button><h2>${title}</h2>${extra || ""}<button type="button" class="icon-btn x" data-act="close" aria-label="Close">${I.x}</button></div>`; }
 function opt(list, val, labels){ return list.map(v => `<option value="${esc(v)}" ${String(val) === String(v) ? "selected" : ""}>${esc(labels ? labels[v] : v)}</option>`).join(""); }
 function empOpts(val, blank){ return `<option value="">${blank || "—"}</option>` + activeEmployees().map(e => `<option value="${esc(lc(e.Email))}" ${lc(val) === lc(e.Email) ? "selected" : ""}>${esc(e.Title)}</option>`).join(""); }
 
