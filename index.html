@@ -2642,7 +2642,7 @@ const ACT = {
   bulkExport: () => bulkExport(),
   bulkUpload: () => { state.bulkUp = null; openModal("bulkUpload"); },
   bulkRead: async () => { const f = $("#bulkFile") && $("#bulkFile").files[0]; if(!f) return toast("Choose the Excel file first", true); if(!window.XLSX) return toast("Excel library still loading — try again", true);
-    try { state.bulkUp = bulkParse(await f.arrayBuffer(), f.name); if(!state.bulkUp.rows.length) toast("No client rows found in the file", true); } catch(e){ console.error(e); state.bulkUp = null; toast(typeof e === "string" ? e : "Could not read file: " + e.message, true); } renderModals(); },
+    try { state.bulkUp = bulkParse(await f.arrayBuffer(), f.name); if(!state.bulkUp.rows.length) toast("This file has only the heading row — no clients in it. Type or paste your clients from row 2 of the Clients sheet, save the file, then upload it.", true); } catch(e){ console.error(e); state.bulkUp = null; toast(typeof e === "string" ? e : "Could not read file: " + e.message, true); } renderModals(); },
   bulkApply: () => bulkApply(),
   closeOff: () => { const upto = $("#closeUpto").value; const items = [];
     for(const c of data.clients.filter(c => c.Status !== "Deactivated")) for(const pe of periodsFor(c, ymAdd(curYM(), -36), curYM())) if(dueOf(pe, c).slice(0, 7) <= upto && !VAT_DONE.has(vatStatus(c.id, pe))) items.push([c, pe]);
