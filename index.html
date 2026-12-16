@@ -641,6 +641,12 @@ table.tbl tr.net td,.fsheet tr.net td.pl{background:color-mix(in srgb,var(--vt-a
 .mwrap.pg>.modal>.mf{position:sticky;bottom:-60px;z-index:3}
 .mwrap.dlg .pg-back{display:none}
 @media (max-width:760px){.mwrap.pg{left:0;padding:10px!important}.mwrap.pg>.modal>.mh{top:-10px}}
+
+/* audit tracker: compact so the whole row fits without sideways scrolling */
+.aud-t td,.aud-t th{padding-left:10px;padding-right:10px}
+.aud-t td.cname{min-width:0;white-space:normal}
+.aud-t .aud-st{max-width:230px}.aud-t .aud-st .chip{white-space:normal;line-height:1.25;max-width:220px}
+.aud-t .aud-st .steps{margin-top:6px;max-width:150px}.aud-t .aud-st .steps i{height:4px}
 </style>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.27.0/lib/msal-browser.min.js"></script>
@@ -1666,16 +1672,14 @@ VIEWS.audit = () => {
     <select class="in" data-bind="af.show"><option value="all">All statuses</option><option value="pending" ${f.show === "pending" ? "selected" : ""}>Pending only</option><option value="done" ${f.show === "done" ? "selected" : ""}>Completed only</option></select>
   </div>
   <div class="card"><div class="card-b"><div class="progress-row"><div><b>FY${esc(f.fy)} audits</b><div class="small muted">Clients with the <b>Audit</b> service ticked${carried.length ? ` · <span class="over">+ ${carried.length} pending from earlier years shown first</span>` : ""}</div></div><div class="bar"><i style="width:${pct}%"></i></div><div><b>${done}</b> <span class="muted">of ${total} complete (${pct}%)</span></div></div></div>
-  <div class="tw"><table class="tbl"><thead><tr><th>Client</th><th>FY end</th><th>Auditor</th><th>Assigned</th><th>Status</th><th>Progress</th><th>Due</th><th>Start → planned end / completed</th><th></th><th>Last update</th></tr></thead><tbody>
+  <div class="tw"><table class="tbl aud-t"><thead><tr><th>Client</th><th>Assigned</th><th>Status</th><th>Due</th><th>Start → end / done</th><th>Update</th></tr></thead><tbody>
   ${rows.map(r => { const idx = auditStatuses(r.c).indexOf(r.st); const steps = auditStatuses(r.c).length - 1; const d = daysUntil(r.rec && r.rec.DueDate); return `<tr${revTr(r.st, audPeople(r.c, r.fy).rev)}>
-    <td class="cname">${state.loc ? "" : locTag(r.c) + " "}<a href="#" data-act="openClient" data-id="${r.c.id}" style="color:inherit;text-decoration:none">${esc(r.c.Title)}</a>${r.carried ? ` ${chip("red", "Carried · FY" + esc(r.fy))}` : ""}</td>
-    <td class="small nowrap">${fmtDate(r.fy + "-" + (r.c.FYEnd || "12-31"))}</td><td class="small">${esc(r.rec && r.rec.Auditor)}</td>
-    <td class="small">${esc(empName(audPeople(r.c, r.fy).asg))}</td><td>${auditChip(r.st)}</td>
-    <td style="min-width:80px"><div class="steps" title="${esc(r.st)}">${Array.from({length:steps - 1}, (_, i) => `<i class="${/^not applicable$/i.test(r.st) || i < idx ? "on" : ""}"></i>`).join("")}</div></td>
+    <td class="cname">${state.loc ? "" : locTag(r.c) + " "}<a href="#" data-act="openClient" data-id="${r.c.id}" style="color:inherit;text-decoration:none">${esc(r.c.Title)}</a>${r.carried ? ` ${chip("red", "Carried · FY" + esc(r.fy))}` : ""}<div class="small faint">FY end ${fmtDate(r.fy + "-" + (r.c.FYEnd || "12-31"))}${r.rec && r.rec.Auditor ? " · " + esc(r.rec.Auditor) : ""}</div></td>
+    <td class="small">${esc(empName(audPeople(r.c, r.fy).asg)) || '<span class="faint">—</span>'}</td>
+    <td class="aud-st">${auditChip(r.st)}<div class="steps" title="Stage ${Math.max(0, idx) + 1} of ${steps + 1}">${Array.from({length:steps - 1}, (_, i) => `<i class="${/^not applicable$/i.test(r.st) || i < idx ? "on" : ""}"></i>`).join("")}</div></td>
     <td class="small nowrap">${fmtDate(r.rec && r.rec.DueDate)}${d != null && !AUDIT_DONE.has(r.st) ? `<div class="${d < 0 ? "over" : d <= 30 ? "soon" : "faint"}">${relDays(d)}</div>` : ""}</td>
     <td class="small nowrap">${audPlanCell(r.rec, AUDIT_DONE.has(r.st))}</td>
-    <td><button class="btn sm" data-act="editAudit" data-c="${r.c.id}" data-fy="${esc(r.fy)}">Update</button></td>
-    <td class="small faint nowrap">${updCell(r.rec)}</td></tr>`; }).join("")}
+    <td class="nowrap"><button class="btn sm" data-act="editAudit" data-c="${r.c.id}" data-fy="${esc(r.fy)}">Update</button><div class="small faint" style="margin-top:4px">${updCell(r.rec)}</div></td></tr>`; }).join("")}
   </tbody></table>${rows.length ? "" : `<div class="empty">No clients to show.</div>`}</div></div>`;
 };
 
