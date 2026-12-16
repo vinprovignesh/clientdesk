@@ -2454,7 +2454,9 @@ async function saveBulkXlsx(rows, fileName){
     if(/<sheetView\b[^>]*\/>/.test(xml)) xml = xml.replace(/<sheetView\b([^>]*?)\s*\/>/, `<sheetView$1>${pane}</sheetView>`);
     else if(!/<sheetViews>/.test(xml)) xml = xml.replace(/(<dimension[^>]*\/>)/, `$1<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>`);
     xml = xml.replace("</sheetData>", `</sheetData><autoFilter ref="A1:${lastCol}${Math.max(2, rows.length + 1)}"/>`);
-    xml = /<pageMargins/.test(xml) ? xml.replace(/<pageMargins/, dvXml + "<pageMargins") : xml.replace("</worksheet>", dvXml + "</worksheet>");
+    /* Excel requires dataValidations before these elements; out of order, Excel "repairs" the file and drops the sheet's content (heading row included) */
+    const after = xml.match(/<(hyperlinks|printOptions|pageMargins|pageSetup|headerFooter|rowBreaks|colBreaks|customProperties|cellWatches|ignoredErrors|smartTags|drawing|legacyDrawing|legacyDrawingHF|picture|oleObjects|controls|webPublishItems|tableParts|extLst)\b/);
+    xml = after ? xml.replace(after[0], dvXml + after[0]) : xml.replace("</worksheet>", dvXml + "</worksheet>");
     zip.file(path, xml);
     blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   } catch(e){ console.warn("Drop-downs could not be added", e); toast("Saved without drop-downs (helper didn't load)", true); blob = new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }); }
