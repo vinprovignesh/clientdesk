@@ -630,7 +630,7 @@ table.tbl tr.net td,.fsheet tr.net td.pl{background:color-mix(in srgb,var(--vt-a
 @media (max-width:760px){.cov-strip{grid-template-columns:1fr 1fr}.cov-stat.wide{grid-column:1/-1}.cov-grid{grid-template-columns:1fr}.cov-r{grid-template-columns:120px 1fr}.modal .mb{padding:16px}}
 
 /* ---------- windows open as pages inside the tool ---------- */
-.mwrap.pg{position:fixed;top:0;bottom:0;left:232px;right:0;background:var(--bg)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;padding:22px 28px 60px!important;display:block!important;overflow:auto;animation:pgIn .16s ease-out!important}
+.mwrap.pg{position:fixed;top:0;bottom:0;left:232px;right:0;background:var(--bg)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;padding:22px 28px 60px!important;display:block!important;overflow:auto;animation:none!important} /* no fade: pages re-draw after every save */
 .mwrap.pg:has(~ .mwrap.pg){display:none!important}
 @keyframes pgIn{from{opacity:0;transform:translateX(10px)}}
 .mwrap.pg>.modal{max-width:1240px!important;width:100%;margin:0;border-radius:18px;box-shadow:0 1px 3px rgba(5,12,40,.06),0 10px 30px rgba(5,12,40,.06)!important;animation:none!important}
@@ -675,6 +675,7 @@ const SCHEMA = {
   employees: { list: "Employees", fields: { Title:"text", Email:"text", Role:"text", Active:"text", Phone:"text", Location:"text" } },
   clients:   { list: "Clients", fields: { Title:"text", Location:"text", CTNo:"text", CRNo:"text", CRExpiry:"text", Status:"text", DeactivatedOn:"text", DeactivatedBy:"text", ContactName:"text", ContactCode:"text", ContactNo:"text", ContactEmail:"text",
                 VATNo:"text", VATCycle:"text", VATFrom:"text", FYEnd:"text", AuditRequired:"text", AssignedTo:"note", Reviewer:"text", Services:"note", AcctFreq:"text", ConsFreq:"text", Notes:"note" } },
+  directors: { list: "Directors", fields: { Title:"text", ClientId:"text", IdNo:"text", IdExpiry:"text", Notes:"note", UpdatedBy:"text", UpdatedOn:"text" } },
   creds:     { list: "Credentials", fields: { Title:"text", ClientId:"text", Username:"text", Pwd:"text", PortalURL:"text", Notes:"note", UpdatedBy:"text", UpdatedOn:"text" } },
   vat:       { list: "VATReturns", fields: { Title:"text", ClientId:"text", PeriodEnd:"text", Status:"text", Preparer:"text", Reviewer:"text", PlannedDate:"text", FiledDate:"text", RefNo:"text", Amount:"text", PaidDate:"text", Notes:"note", UpdatedBy:"text", UpdatedOn:"text" } },
   audits:    { list: "Audits", fields: { Title:"text", ClientId:"text", FY:"text", Auditor:"text", AssignedTo:"text", Reviewer:"text", Status:"text", DueDate:"text", StartDate:"text", PlannedEnd:"text", PlannedDate:"text", CompletedDate:"text", Notes:"note", UpdatedBy:"text", UpdatedOn:"text" } },
@@ -876,7 +877,7 @@ class DemoStore {
   persist(){ try { localStorage.setItem("vinpro-demo", JSON.stringify(this.data)); } catch(e){} }
   async loadAll(){
     let saved = null; try { saved = JSON.parse(localStorage.getItem("vinpro-demo") || "null"); } catch(e){}
-    this.data = saved && saved.clients && saved.ct && saved.mw && saved.v === 3 ? saved : demoSeed(); if(!this.data.other) this.data.other = [];
+    this.data = saved && saved.clients && saved.ct && saved.mw && saved.v === 3 ? saved : demoSeed(); if(!this.data.other) this.data.other = []; if(!this.data.directors) this.data.directors = [];
     if(!this.data.fees || !this.data.blines || !this.data.cash){ Object.assign(this.data, finDemoSeed(this.data)); this.persist(); }
     return JSON.parse(JSON.stringify(this.data));
   }
@@ -938,7 +939,7 @@ function demoSeed(){
    STATE
    ============================================================ */
 let store, msalApp, account;
-let data = { employees:[], clients:[], creds:[], vat:[], audits:[], ct:[], mw:[], activity:[], other:[], fees:[], blines:[], cash:[] };
+let data = { employees:[], clients:[], creds:[], directors:[], vat:[], audits:[], ct:[], mw:[], activity:[], other:[], fees:[], blines:[], cash:[] };
 let me = { email:"", name:"", role:null };
 const state = {
   view: "dashboard",
@@ -1098,6 +1099,11 @@ function otherServiceText(c){ const m = /others?\s*:\s*([^;]+)/i.exec(c.Services
 function hasService(c, s){ return servicesOf(c).includes(s); }
 function serviceTags(c){ return servicesOf(c).map(s => `<span class="tag svc-tag" ${s === "Others" && otherServiceText(c) ? `title="${esc(otherServiceText(c))}"` : ""}>${esc(s)}</span>`).join(""); }
 function auditClients(list){ return list.filter(c => c.Status !== "Deactivated" && hasService(c, "Audit")); }
+/* directors: Bahrain → CPR, UAE → Emirates ID */
+const idLabel = c => locOf(c) === "UAE" ? "Emirates ID" : "CPR";
+function idExpInfo(iso){ const d = daysUntil(iso); if(d == null) return { cls: "outline", txt: iso ? esc(iso) : "Not set", d: null };
+  return d < 0 ? { cls: "red", txt: `Expired ${fmtDate(iso)}`, d } : d <= 60 ? { cls: "amber", txt: `${fmtDate(iso)} · in ${d}d`, d } : { cls: "green", txt: fmtDate(iso), d }; }
+const maskId = v => { const t = String(v || ""); return t.length > 4 ? "•".repeat(Math.min(8, t.length - 4)) + t.slice(-4) : t; };
 function crInfo(c){
   if(c.Status === "Deactivated") return { cls:"grey", txt:"Deactivated", d:null };
   const d = daysUntil(c.CRExpiry);
@@ -1963,7 +1969,7 @@ MODALS.client = ({ id }) => {
   const c = clientById(id); if(!c) return "";
   const tab = state.clientTab || "overview"; const cr = crInfo(c);
   const canEdit = isDeact(c) ? isAdmin() : isMgr();
-  const tabs = [["overview","Overview"],["logins",`Logins (${data.creds.filter(x => x.ClientId === id).length})`],["vat","VAT returns"],["ct","Corporate tax"],["mw","Monthly work"],["audit","Audit"],["other",`Other services (${data.other.filter(x => x.ClientId === id).length})`],["activity","Activity"]];
+  const tabs = [["overview","Overview"],["logins",`Logins (${data.creds.filter(x => x.ClientId === id).length})`],["directors",`Directors (${(data.directors || []).filter(x => x.ClientId === id).length})`],["vat","VAT returns"],["ct","Corporate tax"],["mw","Monthly work"],["audit","Audit"],["other",`Other services (${data.other.filter(x => x.ClientId === id).length})`],["activity","Activity"]];
   let body = "";
   if(tab === "overview"){ const V = v => v ? v : '<span class="faint">—</span>'; const uae = locOf(c) === "UAE";
     const row = (k, v) => `<div class="cov-r"><dt>${k}</dt><dd>${V(v)}</dd></div>`;
@@ -1993,6 +1999,14 @@ MODALS.client = ({ id }) => {
       <td class="small muted">${esc(x.Notes)}</td><td class="small faint">${esc(empName(x.UpdatedBy))}${x.UpdatedOn ? "<br>" + fmtDT(x.UpdatedOn) : ""}</td>
       <td class="nowrap"><button class="icon-btn" data-act="editCred" data-c="${id}" data-id="${x.id}" title="Edit">${I.edit}</button>${isMgr() ? `<button class="icon-btn" data-act="delCred" data-id="${x.id}" title="Delete">${I.trash}</button>` : ""}</td></tr>`).join("")}
     </tbody></table>${cs.length ? "" : `<div class="empty">No logins saved yet.</div>`}</div>`; }
+  if(tab === "directors"){ const ds = (data.directors || []).filter(x => x.ClientId === id).sort((a, b) => (a.IdExpiry || "9").localeCompare(b.IdExpiry || "9")); const L = idLabel(c);
+    body = `<div class="toolbar"><span class="small muted">Directors of ${esc(c.Title)} with their ${L} number and expiry. Expiring within 60 days shows in amber, expired in red.</span><div class="right">${isMgr() && !isDeact(c) ? `<button class="btn sm pri" data-act="editDir" data-c="${id}">${I.plus} Add director</button>` : ""}</div></div>
+    <div class="tw"><table class="tbl"><thead><tr><th>Director</th><th>${L} number</th><th>${L} expiry</th><th>Notes</th><th>Updated</th><th></th></tr></thead><tbody>
+    ${ds.map(x => { const e = idExpInfo(x.IdExpiry); return `<tr><td><b>${esc(x.Title)}</b></td>
+      <td class="nowrap">${x.IdNo ? `<span class="secret">${state.revealed["d" + x.id] ? esc(x.IdNo) : esc(maskId(x.IdNo))}</span> <button class="icon-btn" data-act="revealId" data-id="${x.id}" title="${state.revealed["d" + x.id] ? "Hide" : "Show"}">${state.revealed["d" + x.id] ? I.eyeoff : I.eye}</button>` : '<span class="faint">—</span>'}</td>
+      <td>${chip(e.cls, e.txt)}</td><td class="small muted">${esc(x.Notes)}</td><td class="small faint">${esc(empName(x.UpdatedBy))}${x.UpdatedOn ? "<br>" + fmtDT(x.UpdatedOn) : ""}</td>
+      <td class="nowrap">${isMgr() ? `<button class="icon-btn" data-act="editDir" data-c="${id}" data-id="${x.id}" title="Edit">${I.edit}</button><button class="icon-btn" data-act="delDir" data-id="${x.id}" title="Delete">${I.trash}</button>` : ""}</td></tr>`; }).join("")}
+    </tbody></table>${ds.length ? "" : `<div class="empty">No directors added yet.</div>`}</div>`; }
   if(tab === "vat"){ const cur = curYM(); const pes = periodsFor(c, ymAdd(cur, -24), ymAdd(cur, 3)).reverse();
     body = !CYCLES[c.VATCycle] ? `<div class="banner">Set this client's VAT cycle (Edit client) to start tracking returns.</div>` : !CYCLES[c.VATCycle].n ? `<div class="empty">Client is marked as not VAT registered.</div>` :
     `<div class="tw"><table class="tbl"><thead><tr><th>Period</th><th>Due</th><th>Status</th><th>Preparer</th><th>Filed on</th><th>Ack / Ref</th><th class="num">Net VAT (${curOf(c)})</th><th>Notes</th><th></th></tr></thead><tbody>
@@ -2060,6 +2074,14 @@ MODALS.clientForm = ({ id }) => {
   <div class="mf">${id && isAdmin() ? `<button type="button" class="btn danger" data-act="delClient" data-id="${id}" style="margin-right:auto">Delete</button>` : ""}<button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri">Save</button></div></form>`;
 };
 
+MODALS.dirForm = ({ cid, id }) => { const c = clientById(cid); const x = id ? data.directors.find(v => v.id === id) : {}; const L = idLabel(c);
+  return `<form class="modal" data-form="dir" data-c="${cid}" data-id="${id || ""}">${mHead((id ? "Edit director" : "Add director") + " — " + esc(c.Title))}
+  <div class="mb"><div class="form">
+    <label class="full">Name of the director *<input class="in" name="Title" value="${esc(x.Title)}" required autocomplete="off"></label>
+    <label>${L} number<input class="in" name="IdNo" value="${esc(x.IdNo)}" autocomplete="off" placeholder="${L === "CPR" ? "9 digits" : "784-XXXX-XXXXXXX-X"}"></label>
+    <label>${L} expiry date<input class="in" type="date" name="IdExpiry" value="${esc(x.IdExpiry)}"></label>
+    <label class="full">Notes<textarea class="in" name="Notes" rows="2" placeholder="e.g. nationality, shareholding, signatory">${esc(x.Notes)}</textarea></label>
+  </div></div><div class="mf"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri">Save director</button></div></form>`; };
 MODALS.credForm = ({ cid, id }) => {
   const cc = clientById(cid); const plist = PORTALS_BY_LOC[locOf(cc)] || PORTALS;
   const x = id ? data.creds.find(v => v.id === id) : { Title: plist[0] }; const known = PORTALS.includes(x.Title);
@@ -2237,6 +2259,13 @@ SUBMIT.client = async (form, o) => {
   await logAct(id ? "Client updated" : "Client added", id ? clientById(id) : r, changes ? "Changed: " + changes : "");
   try { const n = await syncOthers(clientById(id || r.id)); if(n) toast(`${n} other service${n > 1 ? "s" : ""} added to the Other Services tracker`); } catch(e){ console.warn("other sync", e); }
   closeModal(); if(!id){ state.clientTab = "overview"; openModal("client", { id: r.id }); } toast("Client saved");
+};
+SUBMIT.dir = async (form, o) => {
+  const cid = form.dataset.c, id = form.dataset.id; if(!o.Title.trim()) return toast("Enter the director's name", true);
+  const f = { Title: o.Title.trim(), ClientId: cid, IdNo: o.IdNo.trim(), IdExpiry: o.IdExpiry || "", Notes: o.Notes, UpdatedBy: me.email, UpdatedOn: nowISO() };
+  await saveRec("directors", id || null, f);
+  await logAct(id ? "Director updated" : "Director added", clientById(cid), `${f.Title}${f.IdExpiry ? " · " + idLabel(clientById(cid)) + " expiry " + fmtDate(f.IdExpiry) : ""}`);
+  closeModal(); toast("Director saved");
 };
 SUBMIT.cred = async (form, o) => {
   const cid = form.dataset.c, id = form.dataset.id; const portal = o.Portal === "Other" ? (o.PortalOther.trim() || "Other") : o.Portal;
@@ -2634,6 +2663,9 @@ const ACT = {
   clearCrMonth: () => { state.cf.crMonth = ""; render(); },
   calGo: d => { if(d.v === "mw"){ Object.assign(state.mf, { mode: "month", month: d.m < MW_START ? MW_START : d.m }); } if(d.v === "audit"){ state.af.fy = String(+d.m.slice(0, 4) - 1); } if(d.v === "other"){ state.of.year = d.m.slice(0, 4); } if(d.v === "clients"){ Object.assign(state.cf, { crMonth: d.m, q: "", status: "Active", who: "", cycle: "", svc: "", sk: "CRExpiry", sd: 1 }); } if(d.v === "vat"){ Object.assign(state.vf, { mode: "month", cycle: "", month: d.m }); } else if(d.v === "mw"){ state.mf.mode = "month"; } state.view = d.v; render(); window.scrollTo(0, 0); },
   editClient: d => { const c = clientById(d.id); if(c && isDeact(c) && !isAdmin()) return toast("This client is deactivated", true); openModal("clientForm", { id: d.id }); },
+  editDir: d => { if(!isMgr()) return; if(isDeact(clientById(d.c))) return toast("This client is deactivated — reactivate it to make changes", true); openModal("dirForm", { cid: d.c, id: d.id }); },
+  delDir: d => { const x = data.directors.find(v => v.id === d.id); openModal("confirm", { text: `Remove director <b>${esc(x.Title)}</b> from ${esc(clientById(x.ClientId).Title)}?`, onYes: async () => { await removeRec("directors", x.id); await logAct("Director removed", clientById(x.ClientId), x.Title); } }); },
+  revealId: d => { state.revealed["d" + d.id] = !state.revealed["d" + d.id]; renderModals(); },
   editCred: d => { if(isDeact(clientById(d.c))) return toast("This client is deactivated — reactivate it to make changes", true); openModal("credForm", { cid: d.c, id: d.id }); },
   toggleDeact: (d, e) => { if(!isAdmin()) return; const c = clientById(d.id); if(!c) return; if(e && e.target && e.target.type === "checkbox") e.target.checked = isDeact(c);
     const on = !isDeact(c);
