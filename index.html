@@ -650,6 +650,7 @@ table.tbl tr.net td,.fsheet tr.net td.pl{background:color-mix(in srgb,var(--vt-a
 
 .fin-inc th,.fin-inc td{padding:6px 3px!important;font-size:12.5px}.fin-inc th:first-child,.fin-inc td:first-child{padding-left:12px!important}.fin-inc .fin-cell{width:54px!important;padding:5px 3px!important;font-size:12.5px;text-align:right}.fin-inc td.cname{max-width:160px;min-width:112px;white-space:normal}.fin-inc td.small{max-width:105px}.fin-inc .icon-btn{padding:2px}.inc-grp td{background:var(--panel-2)!important;padding:8px 12px!important;border-top:2px solid var(--line)}.inc-grp .btn{margin-left:6px}.fin-inc td.inc-svc{padding-left:22px!important;font-weight:600}.inc-acts{display:flex;gap:2px;align-items:center;margin-top:3px;opacity:.55}.fin-inc tr:hover .inc-acts{opacity:1}.fin-inc .btn.sm{padding:3px 6px}.fin-inc .inc-fill{font-size:11px;padding:2px 6px}
 .svc-picks{display:flex;flex-wrap:wrap;gap:8px}.svc-picks .pick{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;color:var(--ink);cursor:pointer}
+.mh .ccode.hdr{background:rgba(255,255,255,.16);color:#fff;font-size:12px;margin:0}.ccode{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--accent-ink);background:var(--brand-soft);border-radius:6px;padding:1px 7px;margin-top:3px;font-variant-numeric:tabular-nums}
 </style>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.27.0/lib/msal-browser.min.js"></script>
@@ -676,7 +677,7 @@ const SCOPES = ["User.Read", "Sites.ReadWrite.All", "Sites.Manage.All"];
 /* SharePoint list schema. 'text' = single line (255), 'note' = multi-line */
 const SCHEMA = {
   employees: { list: "Employees", fields: { Title:"text", Email:"text", Role:"text", Active:"text", Phone:"text", Location:"text" } },
-  clients:   { list: "Clients", fields: { Title:"text", Location:"text", CTNo:"text", CRNo:"text", CRExpiry:"text", Status:"text", DeactivatedOn:"text", DeactivatedBy:"text", ContactName:"text", ContactCode:"text", ContactNo:"text", ContactEmail:"text",
+  clients:   { list: "Clients", fields: { Title:"text", ClientCode:"text", Location:"text", CTNo:"text", CRNo:"text", CRExpiry:"text", Status:"text", DeactivatedOn:"text", DeactivatedBy:"text", ContactName:"text", ContactCode:"text", ContactNo:"text", ContactEmail:"text",
                 VATNo:"text", VATCycle:"text", VATFrom:"text", FYEnd:"text", AuditRequired:"text", AssignedTo:"note", Reviewer:"text", Services:"note", AcctFreq:"text", ConsFreq:"text", Notes:"note" } },
   directors: { list: "Directors", fields: { Title:"text", ClientId:"text", IdNo:"text", IdExpiry:"text", Notes:"note", UpdatedBy:"text", UpdatedOn:"text" } },
   creds:     { list: "Credentials", fields: { Title:"text", ClientId:"text", Username:"text", Pwd:"text", PortalURL:"text", Notes:"note", UpdatedBy:"text", UpdatedOn:"text" } },
@@ -1107,6 +1108,16 @@ const idLabel = c => locOf(c) === "UAE" ? "Emirates ID" : "CPR";
 function idExpInfo(iso){ const d = daysUntil(iso); if(d == null) return { cls: "outline", txt: iso ? esc(iso) : "Not set", d: null };
   return d < 0 ? { cls: "red", txt: `Expired ${fmtDate(iso)}`, d } : d <= 60 ? { cls: "amber", txt: `${fmtDate(iso)} · in ${d}d`, d } : { cls: "green", txt: fmtDate(iso), d }; }
 const maskId = v => { const t = String(v || ""); return t.length > 4 ? "•".repeat(Math.min(8, t.length - 4)) + t.slice(-4) : t; };
+/* client codes: Bahrain clients get VIN-BAH-001, 002 … in the order they were added; a new client takes the next number after the highest code used */
+const CODE_PFX = { Bahrain: "VIN-BAH-" };
+function nextCode(loc){ const pf = CODE_PFX[loc]; if(!pf) return ""; const max = data.clients.reduce((m, c) => { const x = new RegExp("^" + pf + "(\\d+)$").exec(c.ClientCode || ""); return x ? Math.max(m, +x[1]) : m; }, 0); return pf + String(max + 1).padStart(3, "0"); }
+function withCode(f, prev){ const loc = f.Location || (prev ? locOf(prev) : DEFAULT_LOC); if((!prev || !prev.ClientCode) && !f.ClientCode && CODE_PFX[loc]) f.ClientCode = nextCode(loc); return f; }
+async function backfillCodes(){ if(!isAdmin() || (store.noCol && store.noCol.has("clients.ClientCode"))) return;
+  const need = data.clients.map((c, i) => ({ c, i })).filter(x => CODE_PFX[locOf(x.c)] && !x.c.ClientCode).sort((a, b) => ((+a.c.id || 0) - (+b.c.id || 0)) || a.i - b.i);
+  if(!need.length) return; const done = [];
+  for(const x of need){ const code = nextCode(locOf(x.c)); x.c.ClientCode = code; try { await store.update("clients", x.c.id, { ClientCode: code }); done.push(code); } catch(e){ x.c.ClientCode = ""; console.warn("code not saved", e); break; } }
+  if(done.length){ await logAct("Client codes assigned", null, `${done.length} Bahrain clients: ${done[0]} – ${done[done.length - 1]}`); render(); toast(`Client codes assigned to ${done.length} Bahrain clients`); } }
+const codeTag = c => c.ClientCode ? `<span class="ccode">${esc(c.ClientCode)}</span>` : "";
 function crInfo(c){
   if(c.Status === "Deactivated") return { cls:"grey", txt:"Deactivated", d:null };
   const d = daysUntil(c.CRExpiry);
@@ -1566,7 +1577,7 @@ VIEWS.clients = () => {
     (!f.cycle || (f.cycle === "__unset" ? !c.VATCycle : c.VATCycle === f.cycle)) &&
     (!f.svc || (f.svc === "__none" ? !servicesOf(c).length : hasService(c, f.svc))) &&
     (!f.crMonth || String(c.CRExpiry || "").slice(0, 7) === f.crMonth) &&
-    (!q || [c.Title, c.CRNo, c.ContactName, c.ContactNo, c.VATNo, c.CTNo].some(v => lc(v).includes(q))));
+    (!q || [c.Title, c.ClientCode, c.CRNo, c.ContactName, c.ContactNo, c.VATNo, c.CTNo].some(v => lc(v).includes(q))));
   const credsBy = {}; data.creds.forEach(x => (credsBy[x.ClientId] = credsBy[x.ClientId] || []).push(x.Title));
   const SK = { Title: c => lc(c.Title), Location: c => locOf(c), CRNo: c => { const m = /\d+/.exec(c.CRNo || ""); return m ? m[0].padStart(12, "0") + lc(c.CRNo) : "~"; }, CRExpiry: c => c.CRExpiry || "9999", Contact: c => lc(c.ContactName) || "~",
     Services: c => servicesOf(c).length ? servicesOf(c).join(", ") : "~", VATCycle: c => c.VATCycle ? (CYCLES[c.VATCycle] ? CYCLES[c.VATCycle].short : c.VATCycle) : "~",
@@ -1594,7 +1605,7 @@ VIEWS.clients = () => {
     ${th("Title", "Client")}${th("Location", "Location")}${th("CRNo", "CR / Licence")}${th("CRExpiry", "Expiry")}${th("Contact", "Contact")}${th("Services", "Services")}${th("Logins", "Logins")}${isAdmin() ? th("Deact", "Deactivated", 'title="Admin only"') : ""}</tr></thead><tbody>
     ${list.map(c => { const cr = crInfo(c); return `<tr class="click" data-act="openClient" data-id="${c.id}">
       ${isMgr() ? `<td data-stop="1"><input type="checkbox" data-act="sel" data-id="${c.id}" ${sel.has(c.id) ? "checked" : ""} aria-label="Select"></td>` : ""}
-      <td><span class="cname">${esc(c.Title)}</span>${c.Status && c.Status !== "Active" ? ` ${chip("grey", esc(c.Status))}` : ""}</td>
+      <td><span class="cname">${esc(c.Title)}</span>${c.Status && c.Status !== "Active" ? ` ${chip("grey", esc(c.Status))}` : ""}${c.ClientCode ? `<div>${codeTag(c)}</div>` : ""}</td>
       <td>${locTag(c)}</td><td class="nowrap">${esc(c.CRNo)}</td><td>${chip(cr.cls, cr.txt)}</td>
       <td class="small">${esc(c.ContactName)}${c.ContactNo ? `<div class="faint nowrap">${esc(phoneOf(c))}</div>` : ""}</td>
       <td>${serviceTags(c) || `<span class="soon small">Not set</span>`}</td>
@@ -1987,7 +1998,7 @@ MODALS.client = ({ id }) => {
         <div class="cov-stat wide"><span>Services</span><b>${serviceTags(c) || '<span class="faint">None ticked</span>'}${otherServiceText(c) ? ` <span class="small muted">· Others: ${esc(otherServiceText(c))}</span>` : ""}</b></div>
       </div>
       <div class="cov-grid">
-        ${card("Registration", "▣", [row("Location", locTag(c) + " " + esc(uae ? "UAE (Dubai)" : "Bahrain")), row(uae ? "Trade licence no" : "CR no", esc(c.CRNo)), row("Expiry", c.CRExpiry ? fmtDate(c.CRExpiry) : "")])}
+        ${card("Registration", "▣", [row("Client code", c.ClientCode ? codeTag(c) : ""), row("Location", locTag(c) + " " + esc(uae ? "UAE (Dubai)" : "Bahrain")), row(uae ? "Trade licence no" : "CR no", esc(c.CRNo)), row("Expiry", c.CRExpiry ? fmtDate(c.CRExpiry) : "")])}
         ${card("Contact", "☎", [row("Contact person", esc(c.ContactName)), row("Phone", tel), row("Email", mail)])}
         ${card("Tax", "%", [row(uae ? "VAT TRN" : "VAT account no", esc(c.VATNo)), row("VAT cycle", esc(CYCLES[c.VATCycle] ? CYCLES[c.VATCycle].label : (c.VATCycle || "Not set"))), row("Corporate tax TRN", esc(c.CTNo))])}
         ${card("Engagement", "★", [row("Reviewer / manager", esc(empName(c.Reviewer))), ...MW_SERVICES.filter(sv => hasService(c, sv)).map(sv => row(sv === "Consultancy" ? "Consultation frequency" : sv + " frequency", esc(freqText(c, sv))))])}
@@ -2042,7 +2053,7 @@ MODALS.client = ({ id }) => {
     ${its.map(r => { const st = r.Status || "Not started"; const x = { fu: r.FollowUp, done: OTH_DONE.has(st) }; return `<tr><td><b>${esc(othYear(r))}</b></td><td><b>${esc(r.Service)}</b></td><td>${othChip(st)}</td><td class="small">${esc(empName(r.AssignedTo || teamOf(c)[0] || ""))}</td><td class="small nowrap">${fmtDate(r.DueDate)}</td><td class="small nowrap">${fuCell(x)}</td><td class="small muted">${esc(wlLast(r).slice(0, 90))}</td><td><button class="btn sm" data-act="editOther" data-id="${r.id}">Update</button></td></tr>`; }).join("")}</tbody></table></div>` : `<div class="empty">No other services tracked for this client yet.</div>`); }
   if(tab === "activity"){ const acts = data.activity.filter(a => a.ClientId === id).sort((a,b) => b.At.localeCompare(a.At));
     body = acts.length ? `<ul class="feed">${acts.map(feedItem).join("")}</ul>` : `<div class="empty">No activity yet.</div>`; }
-  return `<div class="modal wide ${isDeact(c) ? "ro" : ""}">${mHead(locTag(c) + " " + esc(c.Title), `${c.Status && c.Status !== "Active" ? chip(isDeact(c) ? "red" : "grey", esc(c.Status)) : ""}${canEdit && !isDeact(c) ? `<button class="btn sm" style="margin-left:8px" data-act="editClient" data-id="${id}">${I.edit} Edit client</button>` : ""}`)}
+  return `<div class="modal wide ${isDeact(c) ? "ro" : ""}">${mHead(locTag(c) + " " + esc(c.Title) + (c.ClientCode ? ` <span class="ccode hdr">${esc(c.ClientCode)}</span>` : ""), `${c.Status && c.Status !== "Active" ? chip(isDeact(c) ? "red" : "grey", esc(c.Status)) : ""}${canEdit && !isDeact(c) ? `<button class="btn sm" style="margin-left:8px" data-act="editClient" data-id="${id}">${I.edit} Edit client</button>` : ""}`)}
     ${isDeact(c) ? `<div class="banner bad" style="margin:12px 20px 0">This client is deactivated${c.DeactivatedOn ? ` since ${fmtDate(c.DeactivatedOn)}` : ""}${c.DeactivatedBy ? ` by ${esc(empName(c.DeactivatedBy))}` : ""}. It is read-only and excluded from all trackers.${isAdmin() ? ` <button class="btn sm" data-act="toggleDeact" data-id="${id}" data-force="on">Reactivate client</button>` : ""}</div>` : ""}
     <div class="tabs">${tabs.map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-act="ctab" data-v="${k}">${l}</button>`).join("")}</div>
     <div class="mb">${body}</div></div>`;
@@ -2257,6 +2268,7 @@ SUBMIT.client = async (form, o) => {
     if(!prevC){ if(want !== "Monthly") f[fld] = ":" + want; }
     else if(want !== curFreq(prevC, sv)){ const from = /^\d{4}-\d{2}$/.test(o.FreqFrom || "") ? o.FreqFrom : curYM(); f[fld] = freqWith(prevC, sv, from, want); freqLog.push(`${sv}: ${curFreq(prevC, sv)} → ${want} from ${ymLabel(from)}`); } }
   const before = id ? { ...clientById(id) } : null;
+  withCode(f, prevC);
   const r = await saveRec("clients", id || null, f);
   for(const line of freqLog) await logAct("Frequency changed", clientById(id), line);
   const changes = before ? Object.keys(f).filter(k => String(before[k] || "") !== String(f[k] || "")).join(", ") : "";
@@ -2400,7 +2412,7 @@ async function runImport(){
       let c = matchClient(row.f);
       if(c && mode === "skip"){ skipped++; continue; }
       if(c){ const upd = {}; for(const [k, v] of Object.entries(row.f)) if(v && k !== "Title") upd[k] = v; if(Object.keys(upd).length){ await store.update("clients", c.id, upd); Object.assign(c, upd); } updated++; }
-      else { c = await store.create("clients", { ...row.f, FYEnd:"12-31" }); data.clients.push(c); added++; }
+      else { c = await store.create("clients", withCode({ ...row.f, FYEnd:"12-31" })); data.clients.push(c); added++; }
       for(const cr of row.creds){
         const ex = data.creds.find(x => x.ClientId === c.id && lc(x.Title) === lc(cr.Title));
         const f = { ...cr, ClientId: c.id, UpdatedBy: me.email, UpdatedOn: nowISO() };
@@ -2415,7 +2427,7 @@ async function runImport(){
 
 /* ---------- Bulk upload / export of the client master ---------- */
 const BULK_COLS = [
-  ["Client ID", "id", 12], ["Client Name *", "Title", 32], ["Location", "Location", 10], ["CR / Licence No", "CRNo", 16], ["CR / Licence Expiry", "CRExpiry", 16],
+  ["Client ID", "id", 12], ["Client Code", "ClientCode", 13], ["Client Name *", "Title", 32], ["Location", "Location", 10], ["CR / Licence No", "CRNo", 16], ["CR / Licence Expiry", "CRExpiry", 16],
   ["Status", "Status", 12], ["Financial Year End", "FYEnd", 14], ...SERVICES.map(sv => [sv, "Svc:" + sv, Math.max(11, sv.length + 3)]), ["Other Service Details", "OtherSvc", 26], ["Accounting Frequency", "AcctFreqX", 14], ["Consultancy Frequency", "ConsFreqX", 14],
   ["Contact Person", "ContactName", 18], ["Contact Country Code", "ContactCode", 12], ["Contact No", "ContactNo", 14], ["Contact Email", "ContactEmail", 24], ["VAT No / TRN", "VATNo", 18], ["Corporate Tax TRN", "CTNo", 18],
   ["VAT Cycle", "VATCycle", 26], ["Track VAT From", "VATFrom", 14], ["Reviewer (email)", "Reviewer", 26], ["Notes", "Notes", 30],
@@ -2426,7 +2438,7 @@ const TICK_YES = "☑ Yes", TICK_NO = "☐ No";
 const CYCLE_TEXT = { "Q-Mar":"Quarterly Mar/Jun/Sep/Dec", "Q-Jan":"Quarterly Jan/Apr/Jul/Oct", "Q-Feb":"Quarterly Feb/May/Aug/Nov", "Monthly":"Monthly", "Not registered":"Not registered" };
 function bulkRowOf(c){
   const svc = servicesOf(c);
-  return { id: c.id, Title: c.Title, Location: locOf(c), CRNo: c.CRNo, CRExpiry: c.CRExpiry, Status: c.Status || "Active", FYEnd: fyEndLabel(c.FYEnd || "12-31"),
+  return { id: c.id, ClientCode: c.ClientCode || "", Title: c.Title, Location: locOf(c), CRNo: c.CRNo, CRExpiry: c.CRExpiry, Status: c.Status || "Active", FYEnd: fyEndLabel(c.FYEnd || "12-31"),
     ...Object.fromEntries(SERVICES.map(sv => ["Svc:" + sv, svc.includes(sv) ? TICK_YES : TICK_NO])), OtherSvc: otherServiceText(c), AcctFreqX: curFreq(c, "Accounting"), ConsFreqX: curFreq(c, "Consultancy"), ContactName: c.ContactName, ContactCode: dialOf(c), ContactNo: c.ContactNo, ContactEmail: c.ContactEmail, VATNo: c.VATNo, CTNo: c.CTNo,
     VATCycle: CYCLE_TEXT[c.VATCycle] || c.VATCycle || "", VATFrom: c.VATFrom, Reviewer: lc(c.Reviewer), Notes: c.Notes,
     ...Object.fromEntries((data.directors || []).filter(d => d.ClientId === c.id).sort((a, b) => a.Title.localeCompare(b.Title)).slice(0, DIR_SLOTS)
@@ -2435,7 +2447,7 @@ function bulkRowOf(c){
 function bulkInstructions(){
   return [["Vinpro Client Desk — client bulk upload"], [],
     ["How it works"], ["• Fill one row per client on the 'Clients' sheet. Keep the header row as it is."],
-    ["• Leave 'Client ID' blank for new clients. Rows are matched to existing clients by Client ID, then CR / licence no, then client name."],
+    ["• Client Code is given automatically (Bahrain: VIN-BAH-001, 002 …) and can't be changed by upload.", ""], ["• Leave 'Client ID' blank for new clients. Rows are matched to existing clients by Client ID, then CR / licence no, then client name."],
     ["• A blank cell keeps the existing value. Type a single - (hyphen) to clear a field."], ["• Portal logins and passwords are not uploaded in bulk; add them on the client's Logins tab."], [],
     ["Column", "Allowed values / format"],
     ["Client Name *", "Required for new clients"], ["Location", "Pick from the drop-down: Bahrain or UAE"], ["CR / Licence Expiry", "A date — type e.g. 08/11/2026 or 8-Nov-2026; anything that isn't a date is rejected by Excel"],
@@ -2625,8 +2637,8 @@ async function bulkApply(){
   await withBusy(async () => {
     for(const x of todo){
       let cl = x.client;
-      if(x.action === "New"){ cl = await store.create("clients", x.fields); data.clients.push(cl); await logAct("Client added (bulk upload)", cl, ""); added++; }
-      else { if(Object.keys(x.fields).length){ await store.update("clients", x.client.id, x.fields); Object.assign(x.client, cleanFields("clients", x.fields)); } await logAct("Client updated (bulk upload)", x.client, "Changed: " + x.changes.join(", ")); try { await syncOthers(x.client); } catch(e){} updated++; }
+      if(x.action === "New"){ cl = await store.create("clients", withCode(x.fields)); data.clients.push(cl); await logAct("Client added (bulk upload)", cl, ""); added++; }
+      else { if(x.fields.Location && !x.client.ClientCode) withCode(x.fields, x.client); if(Object.keys(x.fields).length){ await store.update("clients", x.client.id, x.fields); Object.assign(x.client, cleanFields("clients", x.fields)); } await logAct("Client updated (bulk upload)", x.client, "Changed: " + x.changes.join(", ")); try { await syncOthers(x.client); } catch(e){} updated++; }
       for(const d of x.dirs || []){ try { const fd = Object.assign({}, d.fields, { UpdatedBy: me.email, UpdatedOn: nowISO() });
           if(d.id){ await store.update("directors", d.id, fd); const r = data.directors.find(v => v.id === d.id); if(r) Object.assign(r, cleanFields("directors", fd)); }
           else { const r = await store.create("directors", Object.assign({ ClientId: cl.id }, fd)); data.directors.push(r); }
@@ -3749,7 +3761,7 @@ async function start(){
   if(DEMO){
     store = new DemoStore(); await store.init(); data = await store.loadAll(); normData();
     const want = QS.get("as"); const emp = data.employees.find(e => lc(e.Email) === lc(want)) || data.employees[0];
-    me = { email: emp.Email, name: emp.Title.replace(/\s*\(sample\)/, ""), role: null }; me.role = roleOf(me.email); render(); return;
+    me = { email: emp.Email, name: emp.Title.replace(/\s*\(sample\)/, ""), role: null }; me.role = roleOf(me.email); render(); backfillCodes().catch(e => console.warn(e)); return;
   }
   msalApp = new msal.PublicClientApplication({ auth: { clientId: CFG.clientId, authority: `https://login.microsoftonline.com/${CFG.tenantId}`, redirectUri: location.origin + location.pathname, navigateToLoginRequestUrl: false }, cache: { cacheLocation: "localStorage" } });
   await msalApp.initialize();
@@ -3778,6 +3790,7 @@ async function start(){
       const r = await store.create("employees", { Title: me.name, Email: me.email, Role: "Admin", Active: "Yes" }); data.employees.push(r);
     }
     render();
+    backfillCodes().catch(e => console.warn(e));
     if(me.role && store.listIds && store.listIds.other){ (async () => { let n = 0; for(const c of data.clients) if(canSee(c)) { try { n += await syncOthers(c, true); } catch(e){ break; } } if(n){ render(); } })(); }
   } catch(e){ console.error(e); errorScreen("Couldn't load data", e.message); }
 }
