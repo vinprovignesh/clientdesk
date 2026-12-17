@@ -2415,15 +2415,19 @@ const BULK_COLS = [
   ["Client ID", "id", 12], ["Client Name *", "Title", 32], ["Location", "Location", 10], ["CR / Licence No", "CRNo", 16], ["CR / Licence Expiry", "CRExpiry", 16],
   ["Status", "Status", 12], ["Financial Year End", "FYEnd", 14], ...SERVICES.map(sv => [sv, "Svc:" + sv, Math.max(11, sv.length + 3)]), ["Other Service Details", "OtherSvc", 26], ["Accounting Frequency", "AcctFreqX", 14], ["Consultancy Frequency", "ConsFreqX", 14],
   ["Contact Person", "ContactName", 18], ["Contact Country Code", "ContactCode", 12], ["Contact No", "ContactNo", 14], ["Contact Email", "ContactEmail", 24], ["VAT No / TRN", "VATNo", 18], ["Corporate Tax TRN", "CTNo", 18],
-  ["VAT Cycle", "VATCycle", 26], ["Track VAT From", "VATFrom", 14], ["Reviewer (email)", "Reviewer", 26], ["Notes", "Notes", 30]
+  ["VAT Cycle", "VATCycle", 26], ["Track VAT From", "VATFrom", 14], ["Reviewer (email)", "Reviewer", 26], ["Notes", "Notes", 30],
+  ...[1, 2, 3, 4, 5].flatMap(i => [[`Director ${i} – Name`, `Dir${i}Name`, 24], [`Director ${i} – CPR / Emirates ID No`, `Dir${i}Id`, 22], [`Director ${i} – ID Expiry`, `Dir${i}Exp`, 15]])
 ];
+const DIR_SLOTS = 5;
 const TICK_YES = "☑ Yes", TICK_NO = "☐ No";
 const CYCLE_TEXT = { "Q-Mar":"Quarterly Mar/Jun/Sep/Dec", "Q-Jan":"Quarterly Jan/Apr/Jul/Oct", "Q-Feb":"Quarterly Feb/May/Aug/Nov", "Monthly":"Monthly", "Not registered":"Not registered" };
 function bulkRowOf(c){
   const svc = servicesOf(c);
   return { id: c.id, Title: c.Title, Location: locOf(c), CRNo: c.CRNo, CRExpiry: c.CRExpiry, Status: c.Status || "Active", FYEnd: fyEndLabel(c.FYEnd || "12-31"),
     ...Object.fromEntries(SERVICES.map(sv => ["Svc:" + sv, svc.includes(sv) ? TICK_YES : TICK_NO])), OtherSvc: otherServiceText(c), AcctFreqX: curFreq(c, "Accounting"), ConsFreqX: curFreq(c, "Consultancy"), ContactName: c.ContactName, ContactCode: dialOf(c), ContactNo: c.ContactNo, ContactEmail: c.ContactEmail, VATNo: c.VATNo, CTNo: c.CTNo,
-    VATCycle: CYCLE_TEXT[c.VATCycle] || c.VATCycle || "", VATFrom: c.VATFrom, Reviewer: lc(c.Reviewer), Notes: c.Notes };
+    VATCycle: CYCLE_TEXT[c.VATCycle] || c.VATCycle || "", VATFrom: c.VATFrom, Reviewer: lc(c.Reviewer), Notes: c.Notes,
+    ...Object.fromEntries((data.directors || []).filter(d => d.ClientId === c.id).sort((a, b) => a.Title.localeCompare(b.Title)).slice(0, DIR_SLOTS)
+      .flatMap((d, i) => [[`Dir${i + 1}Name`, d.Title], [`Dir${i + 1}Id`, d.IdNo], [`Dir${i + 1}Exp`, d.IdExpiry]])) };
 }
 function bulkInstructions(){
   return [["Vinpro Client Desk — client bulk upload"], [],
@@ -2435,7 +2439,8 @@ function bulkInstructions(){
     ["Status", "Drop-down: Active or Dormant. Deactivated can be set (or removed) by Admins only"], ["Contact Country Code", "Drop-down of country codes (you can also type one) — blank uses +973 for Bahrain / +971 for UAE"], ["Financial Year End", "Drop-down: 31 Dec, 31 Mar, 30 Jun …"],
     ["Service columns", `One column per service (${SERVICES.join(", ")}). Pick ${TICK_YES} or ${TICK_NO} in each. Leave all of them blank to keep a client's services unchanged`], ["Other Service Details", "What the 'Others' work is, e.g. Company formation, PRO services — each item is added to the Other Services tracker"], ["Accounting / Consultancy Frequency", "Drop-down: Monthly, Quarterly or Annually (quarters end in line with the financial year end). A change on an existing client takes effect from the current month and is kept in the history"],
     ["VAT Cycle", "Drop-down: " + Object.values(CYCLE_TEXT).join("; ")], ["Track VAT From", "A date in the month the first tracked VAT period ends, e.g. 31/03/2026 (shown as Mar-2026)"],
-    ["Reviewer (email)", "Drop-down of employee emails — the default reviewer for this client's VAT and Corporate Tax returns"], [],
+    ["Reviewer (email)", "Drop-down of employee emails — the default reviewer for this client's VAT and Corporate Tax returns"],
+    ["Director 1–5 columns", "Up to 5 directors per client: name, ID number (CPR for Bahrain clients — 9 digits; Emirates ID for UAE clients — 15 digits, dashes optional) and ID expiry date. A name already on the client updates that director; a new name adds one. Blank columns leave directors unchanged; directors are removed only from the client's Directors tab. Managers and Admins only."], [],
     ["Current employees"], ...activeEmployees().map(e => [e.Email, `${e.Title} (${e.Role}${e.Location ? ", " + e.Location : ""})`])];
 }
 const isoSerial = iso => { const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(iso || ""); return m ? (Date.UTC(+m[1], +m[2] - 1, +(m[3] || 1)) - Date.UTC(1899, 11, 30)) / 86400000 : null; };
@@ -2445,7 +2450,7 @@ function bulkLists(){ const fye = Array.from({ length: 12 }, (_, i) => { const m
 function bulkWorkbook(rows){
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.aoa_to_sheet([BULK_COLS.map(c => c[0]), ...rows.map(r => BULK_COLS.map(c => r[c[1]] == null ? "" : String(r[c[1]])))]);
-  rows.forEach((r, i) => { for(const [k, fmt] of [["CRExpiry", "dd-mmm-yyyy"], ["VATFrom", "mmm-yyyy"]]){ const ci = BULK_COLS.findIndex(c => c[1] === k); const v = isoSerial(r[k]); if(v != null) ws[XLSX.utils.encode_cell({ r: i + 1, c: ci })] = { t: "n", v, z: fmt }; } });
+  rows.forEach((r, i) => { for(const [k, fmt] of [["CRExpiry", "dd-mmm-yyyy"], ["VATFrom", "mmm-yyyy"], ...[1, 2, 3, 4, 5].map(i => [`Dir${i}Exp`, "dd-mmm-yyyy"])]){ const ci = BULK_COLS.findIndex(c => c[1] === k); const v = isoSerial(r[k]); if(v != null) ws[XLSX.utils.encode_cell({ r: i + 1, c: ci })] = { t: "n", v, z: fmt }; } });
   ws["!cols"] = BULK_COLS.map(c => ({ wch: c[2] }));
   XLSX.utils.book_append_sheet(wb, ws, "Clients");
   const wi = XLSX.utils.aoa_to_sheet(bulkInstructions()); wi["!cols"] = [{ wch: 26 }, { wch: 90 }];
@@ -2480,8 +2485,19 @@ async function saveBulkXlsx(rows, fileName){
       dv("ContactCode", listRef("Country code"), { soft: true, pt: "Country code", p: "Pick or type, e.g. +973" }),
       dv("VATCycle", inl(Object.values(CYCLE_TEXT)), { pt: "VAT cycle", p: "Pick the filing cycle" }),
       dv("VATFrom", "36526", { type: "date", op: "greaterThan", et: "Date needed", err: "Enter a date in the first tracked period-end month, e.g. 31/03/2026", pt: "Track VAT from", p: "A date in the first period-end month" }),
-      ...(lists["Employee email"].length ? [dv("Reviewer", listRef("Employee email"), { pt: "Reviewer", p: "One employee email" })] : [])
+      ...(lists["Employee email"].length ? [dv("Reviewer", listRef("Employee email"), { pt: "Reviewer", p: "One employee email" })] : []),
+      ...[1, 2, 3, 4, 5].map(i => dv(`Dir${i}Exp`, "36526", { type: "date", op: "greaterThan", et: "Date needed", err: "Enter the ID expiry date, e.g. 20/01/2027", pt: `Director ${i} ID expiry`, p: "CPR / Emirates ID expiry date" }))
     ];
+    /* styles: ID-number columns as Text (keeps leading zeros, no 7.84E+14), expiry columns as dates, director headers shaded in pairs */
+    try { const sp = "xl/styles.xml"; let st = await zip.file(sp).async("string");
+      const cnt = tag => +((st.match(new RegExp(`<${tag} count="(\\d+)"`)) || [])[1] || 0);
+      const nf = cnt("fills"); st = st.replace("</fills>", `<fill><patternFill patternType="solid"><fgColor rgb="FFDFF3F1"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE7EAF6"/><bgColor indexed="64"/></patternFill></fill></fills>`).replace(/<fills count="\d+"/, `<fills count="${nf + 2}"`);
+      const nx = cnt("cellXfs"); st = st.replace("</cellXfs>", `<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="${nf}" borderId="0" xfId="0" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="${nf + 1}" borderId="0" xfId="0" applyFill="1"/></cellXfs>`).replace(/<cellXfs count="\d+"/, `<cellXfs count="${nx + 4}"`);
+      zip.file(sp, st); const X_TEXT = nx, X_DATE = nx + 1, X_HA = nx + 2, X_HB = nx + 3;
+      for(let i = 1; i <= DIR_SLOTS; i++){ const ci = k => BULK_COLS.findIndex(c => c[1] === k) + 1;
+        for(const [k, sty] of [[`Dir${i}Id`, X_TEXT], [`Dir${i}Exp`, X_DATE]]){ const n = ci(k); xml = xml.replace(new RegExp(`<col min="${n}" max="${n}" ([^>]*?)/>`), `<col min="${n}" max="${n}" $1 style="${sty}"/>`); }
+        for(const k of [`Dir${i}Name`, `Dir${i}Id`, `Dir${i}Exp`]){ const L = colLetter(ci(k) - 1); xml = xml.replace(`<c r="${L}1" `, `<c r="${L}1" s="${i % 2 ? X_HA : X_HB}" `); } }
+    } catch(e){ console.warn("Template styling skipped", e); }
     const dvXml = `<dataValidations count="${v.length}">${v.join("")}</dataValidations>`;
     const lastCol = colLetter(BULK_COLS.length - 1);
     const pane = `<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>`;
@@ -2563,6 +2579,24 @@ function bulkParse(buf, fileName){
       if(tickCols.some(x => txt("Svc:" + x))){ sv = (c ? servicesOf(c).filter(x => !tickCols.includes(x)) : []); for(const x of tickCols){ const t = bTick(cell("Svc:" + x)); if(t === true || (t === null && c && hasService(c, x))) sv.push(x); } }
       else sv = txt("Services") === "-" ? [] : bParseServices(cell("Services"));
       if(sv){ const other = txt("OtherSvc") === "-" ? "" : (txt("OtherSvc") || (c ? otherServiceText(c) : "")); f.Services = buildServices({ Svc: sv, OtherSvc: other }); } } catch(e){ row.errors.push(String(e)); }
+    /* directors (up to 5 per row): match by name on this client; blank keeps; no removal here */
+    row.dirs = [];
+    { const locX = f.Location || (c ? locOf(c) : (state.loc || DEFAULT_LOC)); const L = locX === "UAE" ? "Emirates ID" : "CPR"; const names = new Set();
+      for(let i = 1; i <= DIR_SLOTS; i++){ const nm = txt(`Dir${i}Name`), idRaw = txt(`Dir${i}Id`); let ex = "";
+        try { ex = bParseDate(cell(`Dir${i}Exp`)); } catch(e){ row.errors.push(`Director ${i}: ${e}`); }
+        if(!nm && !idRaw && !ex) continue;
+        if(!nm){ row.errors.push(`Director ${i}: ID number or expiry given without a name`); continue; }
+        if(!isMgr()){ row.errors.push("Only managers and admins can update directors"); break; }
+        if(names.has(lc(nm))){ row.errors.push(`Director "${nm}" appears twice on this row`); continue; } names.add(lc(nm));
+        let idNo = idRaw.replace(/\s/g, "");
+        if(idNo){ const dg = idNo.replace(/-/g, "");
+          if(L === "CPR" && !/^\d{9}$/.test(dg)){ row.errors.push(`Director ${i} (${nm}): CPR must be 9 digits`); continue; }
+          if(L === "Emirates ID"){ if(!/^\d{15}$/.test(dg)){ row.errors.push(`Director ${i} (${nm}): Emirates ID must be 15 digits`); continue; } idNo = `${dg.slice(0, 3)}-${dg.slice(3, 7)}-${dg.slice(7, 14)}-${dg.slice(14)}`; }
+          else idNo = dg; }
+        const old = c ? (data.directors || []).find(d => d.ClientId === c.id && lc(d.Title) === lc(nm)) : null;
+        if(old){ const fd = {}; if(idNo && idNo !== (old.IdNo || "")) fd.IdNo = idNo; if(ex && ex !== (old.IdExpiry || "")) fd.IdExpiry = ex;
+          if(Object.keys(fd).length){ row.dirs.push({ id: old.id, name: old.Title, fields: fd }); row.changes.push(`Director updated: ${old.Title}${fd.IdExpiry ? ` (${L} exp ${fmtDate(fd.IdExpiry)})` : ""}`); } }
+        else { row.dirs.push({ id: null, name: nm, fields: { Title: nm, IdNo: idNo, IdExpiry: ex } }); row.changes.push(`Director added: ${nm}${ex ? ` (${L} exp ${fmtDate(ex)})` : ""}`); } } }
     if(f.Location === "") delete f.Location; if(f.Status === "") delete f.Status;
     if(f.Status && !isAdmin() && ((f.Status === "Deactivated") !== isDeact(c))) { row.errors.push("Only an Admin can deactivate or reactivate a client"); delete f.Status; }
     if(f.Status === "Deactivated" && !isDeact(c)) { f.DeactivatedOn = todayISO(); f.DeactivatedBy = me.email; }
@@ -2570,8 +2604,9 @@ function bulkParse(buf, fileName){
     row.loc = f.Location || (c ? locOf(c) : (state.loc || DEFAULT_LOC));
     if(!myLocs().includes(row.loc)) { row.errors.push("You can only add or move clients within " + myLocs().join(" / ")); }
     if(c){
-      for(const [k2, v] of Object.entries(f)){ const cur = k2 === "Location" ? locOf(c) : k2 === "ContactCode" ? dialOf(c) : String(c[k2] || ""); if(String(v) !== cur) { row.fields[k2] = v; const col = BULK_COLS.find(x => x[1] === k2 || (k2 === "AcctFreq" && x[1] === "AcctFreqX") || (k2 === "ConsFreq" && x[1] === "ConsFreqX")); if(col) row.changes.push(col[0].replace(" *", "")); else if(k2 === "Services") row.changes.push("Services"); } }
-      row.action = row.errors.length ? "Error" : Object.keys(row.fields).length ? "Update" : "No change";
+      const svcKey = t => String(t || "").split(";").map(x => x.trim()).filter(Boolean).sort().join(";"); /* same services in another order is no change */
+      for(const [k2, v] of Object.entries(f)){ const cur = k2 === "Location" ? locOf(c) : k2 === "ContactCode" ? dialOf(c) : String(c[k2] || ""); if(k2 === "Services" && svcKey(v) === svcKey(cur)) continue; if(String(v) !== cur) { row.fields[k2] = v; const col = BULK_COLS.find(x => x[1] === k2 || (k2 === "AcctFreq" && x[1] === "AcctFreqX") || (k2 === "ConsFreq" && x[1] === "ConsFreqX")); if(col) row.changes.push(col[0].replace(" *", "")); else if(k2 === "Services") row.changes.push("Services"); } }
+      row.action = row.errors.length ? "Error" : Object.keys(row.fields).length || row.dirs.length ? "Update" : "No change";
     } else {
       if(!row.title) row.errors.push("Client name is required for a new client");
       if(row.title && out.some(o => !o.client && lc(o.title) === lc(row.title))) row.errors.push("Same new client appears more than once in the file");
@@ -2583,16 +2618,21 @@ function bulkParse(buf, fileName){
   return { file: fileName, rows: out };
 }
 async function bulkApply(){
-  const b = state.bulkUp; if(!b) return; const todo = b.rows.filter(x => x.action === "New" || x.action === "Update"); let n = 0, added = 0, updated = 0; const prog = () => $("#bulkUpProg");
+  const b = state.bulkUp; if(!b) return; const todo = b.rows.filter(x => x.action === "New" || x.action === "Update"); let n = 0, added = 0, updated = 0, dirFail = 0; const prog = () => $("#bulkUpProg");
   await withBusy(async () => {
     for(const x of todo){
-      if(x.action === "New"){ const rec = await store.create("clients", x.fields); data.clients.push(rec); await logAct("Client added (bulk upload)", rec, ""); added++; }
-      else { await store.update("clients", x.client.id, x.fields); Object.assign(x.client, cleanFields("clients", x.fields)); await logAct("Client updated (bulk upload)", x.client, "Changed: " + x.changes.join(", ")); try { await syncOthers(x.client); } catch(e){} updated++; }
+      let cl = x.client;
+      if(x.action === "New"){ cl = await store.create("clients", x.fields); data.clients.push(cl); await logAct("Client added (bulk upload)", cl, ""); added++; }
+      else { if(Object.keys(x.fields).length){ await store.update("clients", x.client.id, x.fields); Object.assign(x.client, cleanFields("clients", x.fields)); } await logAct("Client updated (bulk upload)", x.client, "Changed: " + x.changes.join(", ")); try { await syncOthers(x.client); } catch(e){} updated++; }
+      for(const d of x.dirs || []){ try { const fd = Object.assign({}, d.fields, { UpdatedBy: me.email, UpdatedOn: nowISO() });
+          if(d.id){ await store.update("directors", d.id, fd); const r = data.directors.find(v => v.id === d.id); if(r) Object.assign(r, cleanFields("directors", fd)); }
+          else { const r = await store.create("directors", Object.assign({ ClientId: cl.id }, fd)); data.directors.push(r); }
+        } catch(e){ dirFail = (dirFail || 0) + 1; console.warn("director save failed", e); } }
       n++; if(prog()) prog().textContent = `Saving ${n} of ${todo.length}…`;
     }
   });
   await logAct("Bulk upload", null, `${b.file}: ${added} added, ${updated} updated, ${b.rows.filter(x => x.action === "Error").length} rows skipped with errors`);
-  state.bulkUp = null; closeModal(); render(); toast(`Bulk upload done: ${added} added, ${updated} updated`);
+  state.bulkUp = null; closeModal(); render(); toast(`Bulk upload done: ${added} added, ${updated} updated` + (dirFail ? ` · ${dirFail} director${dirFail > 1 ? "s" : ""} not saved — an Admin sign-in creates the Directors list` : ""), !!dirFail);
 }
 
 async function exportXlsx(){
