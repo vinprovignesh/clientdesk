@@ -686,7 +686,7 @@ const SCHEMA = {
   ct:        { list: "CorporateTax", fields: { Title:"text", ClientId:"text", FY:"text", Status:"text", Preparer:"text", Reviewer:"text", DueDate:"text", PlannedDate:"text", FiledDate:"text", RefNo:"text", Amount:"text", Notes:"note", UpdatedBy:"text", UpdatedOn:"text" } },
   other:     { list: "OtherWork", fields: { Title:"text", ClientId:"text", Service:"text", Year:"text", Status:"text", AssignedTo:"text", Reviewer:"text", DueDate:"text", FollowUp:"text", PlannedDate:"text", CompletedDate:"text", Notes:"note", UpdatedBy:"text", UpdatedOn:"text" } },
   fees:      { list: "FeeBudget", fields: { Title:"text", ClientId:"text", Service:"text", Amount:"text", Freq:"text", StartMonth:"text", EndMonth:"text", Timing:"text", VAT:"text", Terms:"text", Party:"text", Revisions:"note", Notes:"note", UpdatedBy:"text", UpdatedOn:"text" } },
-  blines:    { list: "BudgetLines", fields: { Title:"text", Kind:"text", Head:"text", Year:"text", M01:"text", M02:"text", M03:"text", M04:"text", M05:"text", M06:"text", M07:"text", M08:"text", M09:"text", M10:"text", M11:"text", M12:"text", OneOff:"text", ClientId:"text", Notes:"note", UpdatedBy:"text", UpdatedOn:"text" } },
+  blines:    { list: "BudgetLines", fields: { Title:"text", Kind:"text", Head:"text", Year:"text", M01:"text", M02:"text", M03:"text", M04:"text", M05:"text", M06:"text", M07:"text", M08:"text", M09:"text", M10:"text", M11:"text", M12:"text", OneOff:"text", ClientId:"text", Loc:"text", Notes:"note", UpdatedBy:"text", UpdatedOn:"text" } },
   cash:      { list: "CashBook", fields: { Title:"text", Date:"text", Dir:"text", ClientId:"text", ClientName:"text", Service:"text", Head:"text", Amount:"text", VAT:"text", Mode:"text", Ref:"text", Notes:"note", UpdatedBy:"text", UpdatedOn:"text" } },
   activity:  { list: "ActivityLog", fields: { Title:"text", ClientId:"text", ClientName:"text", UserEmail:"text", UserName:"text", Details:"note", At:"text" } }
 };
@@ -2871,7 +2871,10 @@ function finHeads(){
   return base;
 }
 function canonHead(h){ const t = String(h || "").trim(); return finHeads().find(x => lc(x) === lc(t)) || t; }
-function blRec(head, year){ return (data.blines || []).find(b => b.Kind === "Expense" && lc(b.Head) === lc(head) && String(b.Year) === String(year)); }
+/* income and expense budgets are kept per location; lines saved before locations existed are Bahrain */
+const blLoc = b => b.Loc || "Bahrain"; const BL = () => state.ff.bloc || "Bahrain"; const blCur = l => (l || BL()) === "UAE" ? "AED" : "BHD";
+function blRec(head, year, loc = "Bahrain"){ return (data.blines || []).find(b => b.Kind === "Expense" && blLoc(b) === loc && lc(b.Head) === lc(head) && String(b.Year) === String(year)); }
+const locSeg = () => `<div class="seg" role="group" aria-label="Budget location">${["Bahrain", "UAE"].filter(l => myLocs().includes(l)).map(l => `<button class="${BL() === l ? "on" : ""}" data-act="finLoc" data-v="${l}">${l} · ${blCur(l)}</button>`).join("")}</div>`;
 function openingRec(){ return (data.blines || []).find(b => b.Kind === "Opening"); }
 function openingBal(){ const o = openingRec(); return o && o.M01 !== "" ? fnum(o.M01) : null; }
 
@@ -2885,7 +2888,7 @@ function finSeries(to){
   for(const x of data.cash || []){ const s = S[cashYm(x)]; if(!s) continue; const a = fnum(x.Amount);
     if(x.Dir === "In"){ s.inA += a; s.inAv += vatOn(cashYm(x)) ? fnum(x.VAT) : 0; const k = x.ClientId || (String(x.ClientName || "").trim() ? pkey(x.ClientName) : "_none"); const bc = s.byC[k] || (s.byC[k] = { b: 0, a: 0 }); bc.a += a; }
     else { const h = headOf(x); s.outA[h] = (s.outA[h] || 0) + a; s.outAt += a; } }
-  for(const b of data.blines || []){ if(b.Kind !== "Expense") continue;
+  for(const b of data.blines || []){ if(b.Kind !== "Expense" || blLoc(b) !== "Bahrain") continue;
     MM.forEach(m => { const s = S[`${b.Year}-${m}`]; const v = fnum(b["M" + m]); if(!s || !v) return; s.outB[b.Head] = (s.outB[b.Head] || 0) + v; s.outBt += v; }); }
   return S;
 }
@@ -3200,7 +3203,7 @@ async function mtotSave(h, ym, v){ return finQueue(`mtot|${lc(h)}|${ym}`, async 
   await saveRec("cash", r ? r.id : null, Object.assign(r ? {} : { Dir: "Out", Head: h, Ref: MTOT_REF, Date: lastDay(ym), Title: `Total for ${ymLabel(ym)}`, Mode: "", ClientId: "", ClientName: "", Service: "", VAT: "", Notes: "" }, { Amount: r3s(fnum(v)), UpdatedBy: me.email, UpdatedOn: nowISO() })); }); }
 /* Lock: a month that already has figures shows them read-only until "Edit" is pressed */
 state.ff.ul = { mexp: "", chk: "", bl: "", inc: "" };
-const blHas = Y => (data.blines || []).some(b => b.Kind === "Expense" && String(b.Year) === String(Y) && MM.some(m => b["M" + m] !== "" && b["M" + m] != null)) || (String(Y) === FIN.start.slice(0, 4) && openingBal() != null);
+const blHas = Y => (data.blines || []).some(b => b.Kind === "Expense" && blLoc(b) === BL() && String(b.Year) === String(Y) && MM.some(m => b["M" + m] !== "" && b["M" + m] != null)) || (BL() === "Bahrain" && String(Y) === FIN.start.slice(0, 4) && openingBal() != null);
 const mexpHas = ym => (data.cash || []).some(x => isMtot(x) && cashYm(x) === ym);
 const chkHas = ym => CASH_ACCTS.some(a => { const r = chkRec(a, ym.slice(0, 4)); const v = r ? r["M" + ym.slice(5)] : ""; return v !== "" && v != null; });
 const finHas = (kind, k) => kind === "mexp" ? mexpHas(k) : kind === "bl" ? blHas(k) : kind === "inc" ? incRows(k).some(r => incTot(r)) : chkHas(k);
@@ -3278,7 +3281,7 @@ function finFeesView(){
 /* ---------- Income budget: fees earned per client and service, month by month (accrual) — separate from the cash inflow budget ---------- */
 const INC_ORDER = ["Accounting", "Consultancy", "VAT", "Corporate Tax", "Audit", "HRMS & Payroll", "Others"];
 const svcJoin = a => { const x = INC_ORDER.filter(v => a.includes(v)).map(v => v === "Consultancy" ? "Consultation" : v === "Others" ? "Other services" : v); return x.length < 3 ? x.join(" and ") : x.slice(0, -1).join(", ") + " & " + x[x.length - 1]; };
-const incRows = Y => (data.blines || []).filter(b => b.Kind === "Income" && String(b.Year) === String(Y)).sort((a, b) => String(a.Title).localeCompare(String(b.Title)) || String(a.Head).localeCompare(String(b.Head)));
+const incRows = (Y, L = BL()) => (data.blines || []).filter(b => b.Kind === "Income" && blLoc(b) === L && String(b.Year) === String(Y)).sort((a, b) => String(a.Title).localeCompare(String(b.Title)) || String(a.Head).localeCompare(String(b.Head)));
 const incTot = r => MM.reduce((s, m) => s + fnum(r["M" + m]), 0) + fnum(r.OneOff);
 const INC_SVCS = ["Accounting", "Consultation", "VAT", "Corporate Tax", "Audit", "HRMS & Payroll", "Other services"];
 const incSvcFrom = v => ({ Consultancy: "Consultation", Others: "Other services" }[v] || v);
@@ -3286,19 +3289,19 @@ function incGroups(rows){ const m = new Map(); for(const r of rows){ const k = r
   const g = [...m.values()]; g.forEach(x => x.rows.sort((a, b) => (INC_SVCS.indexOf(a.Head) + 1 || 99) - (INC_SVCS.indexOf(b.Head) + 1 || 99) || String(a.Head).localeCompare(String(b.Head)))); return g.sort((a, b) => a.name.localeCompare(b.name)); }
 function incSave(id, patch){ return finQueue("inc|" + id, () => saveRec("blines", id, Object.assign(patch, { UpdatedBy: me.email, UpdatedOn: nowISO() }))); }
 function finIncView(){
-  const Y = state.ff.year; const rows = incRows(Y); const LK = finLocked("inc", Y); const prev = incRows(+Y - 1).length;
+  const Y = state.ff.year; const L = BL(); const rows = incRows(Y); const LK = finLocked("inc", Y); const prev = incRows(+Y - 1).length;
   const colTot = k => rows.reduce((s, r) => s + fnum(r[k]), 0); const grand = rows.reduce((s, r) => s + incTot(r), 0);
   const cell = (r, k) => LK ? (fnum(r[k]) ? money(fnum(r[k]), 0) : `<span class="faint">–</span>`) : `<input class="in fin-cell" inputmode="decimal" data-fin="inc" data-id="${r.id}" data-f="${k}" value="${esc(r[k] || "")}">`;
   const mix = {}; rows.forEach(r => { const k = r.Head || "Not set"; mix[k] = mix[k] || { n: 0, v: 0 }; mix[k].n++; mix[k].v += incTot(r); });
-  return `<div class="toolbar"><select class="in" data-bind="ff.year" title="Budget year">${finYearOpts(Y)}</select><span class="small muted">${LK ? `🔒 The ${Y} income budget is locked. Press <b>Edit</b> to change it.` : `Fees earned per client, BHD excl. VAT, in the month the work is billed. Type an amount and press Tab — it saves automatically.`}</span>
+  return `<div class="toolbar">${locSeg()}<select class="in" data-bind="ff.year" title="Budget year">${finYearOpts(Y)}</select><span class="small muted">${LK ? `🔒 The ${L} ${Y} income budget is locked. Press <b>Edit</b> to change it.` : `Fees earned per ${L} client, ${blCur(L)} excl. VAT, in the month the work is billed. Type an amount and press Tab — it saves automatically.`}</span>
     <div class="right">${LK ? "" : `${prev && !rows.length ? `<button class="btn" data-act="incCopy" data-v="${Y}">Copy ${+Y - 1} budget</button>` : ""}<button class="btn" data-act="incImport">Import from Excel</button><button class="btn pri" data-act="incEdit">${I.plus} Add client / service</button>`}${rows.length ? `<button class="btn" data-act="incExport">Download</button>` : ""}${lockBtn("inc", Y)}</div></div>
   <div class="card"><div class="tw"><table class="tbl fin fin-inc nosort ${LK ? "locked" : ""}"><thead><tr><th>Client / service</th>${MM.map(m => `<th class="num">${MONTHS[+m - 1]}</th>`).join("")}<th class="num" title="Annual or one-off fees, e.g. audit">One-off</th><th class="num">Total ${Y}</th></tr></thead><tbody>
   ${incGroups(rows).map(g => `<tr class="inc-grp"><td colspan="${MM.length + 3}"><b>${esc(g.name)}</b>${g.cid && !clientById(g.cid) ? ` <span class="small faint">(client removed)</span>` : ""} <span class="small muted">· ${g.rows.length} service${g.rows.length === 1 ? "" : "s"} · ${money(g.rows.reduce((t, r) => t + incTot(r), 0), 0)}</span>${LK ? "" : ` <button class="btn sm ghost" data-act="incEdit" data-c="${esc(g.cid)}" data-n="${esc(g.name)}">${I.plus} Service</button>`}</td></tr>
   ${g.rows.map(r => `<tr><td class="cname inc-svc">${esc(r.Head || "Service not set")}${LK ? "" : `<div class="inc-acts"><button class="btn sm ghost inc-fill" title="Fill: copy the first amount to every later month" data-act="incFill" data-id="${r.id}">Fill</button><button class="icon-btn" data-act="incEdit" data-id="${r.id}" title="Change client / service">${I.edit}</button><button class="icon-btn" data-act="incDel" data-id="${r.id}" title="Remove">${I.trash}</button></div>`}</td>${MM.map(m => `<td class="num">${cell(r, "M" + m)}</td>`).join("")}<td class="num">${cell(r, "OneOff")}</td>
     <td class="num" id="inct-${r.id}"><b>${moneyZ(incTot(r), 0)}</b></td></tr>`).join("")}`).join("")}
-  </tbody>${rows.length ? `<tfoot><tr class="tot"><td>Total income budget</td>${MM.map(m => `<td class="num" id="incc-${m}">${moneyZ(colTot("M" + m), 0)}</td>`).join("")}<td class="num" id="incc-o">${moneyZ(colTot("OneOff"), 0)}</td><td class="num" id="incg"><b>${money(grand, 0)}</b></td></tr></tfoot>` : ""}</table>
-  ${rows.length ? "" : `<div class="empty">No income budget for ${Y} yet. Add clients one by one, ${prev ? `copy last year's, ` : ""}or import your Excel sheet.</div>`}</div></div>
-  ${rows.length ? `<div class="card"><div class="card-h"><h3>Income by service · ${Y}</h3></div><div class="tw"><table class="tbl nosort"><thead><tr><th>Service</th><th class="num">Clients</th><th class="num">Income ${Y}</th><th class="num">Share</th></tr></thead><tbody>
+  </tbody>${rows.length ? `<tfoot><tr class="tot"><td>Total ${L} income budget</td>${MM.map(m => `<td class="num" id="incc-${m}">${moneyZ(colTot("M" + m), 0)}</td>`).join("")}<td class="num" id="incc-o">${moneyZ(colTot("OneOff"), 0)}</td><td class="num" id="incg"><b>${money(grand, 0)}</b></td></tr></tfoot>` : ""}</table>
+  ${rows.length ? "" : `<div class="empty">No ${L} income budget for ${Y} yet. Add clients one by one, ${prev ? `copy last year's, ` : ""}or import your Excel sheet.</div>`}</div></div>
+  ${rows.length ? `<div class="card"><div class="card-h"><h3>Income by service · ${L} ${Y}</h3></div><div class="tw"><table class="tbl nosort"><thead><tr><th>Service</th><th class="num">Clients</th><th class="num">Income ${Y}</th><th class="num">Share</th></tr></thead><tbody>
     ${Object.entries(mix).sort((a, b) => b[1].v - a[1].v).map(([k, x]) => `<tr><td>${esc(k)}</td><td class="num">${x.n}</td><td class="num">${money(x.v, 0)}</td><td class="num">${grand ? Math.round(x.v / grand * 100) : 0}%</td></tr>`).join("")}</tbody></table></div>
     <div class="card-b small muted">This is the income (fees earned) budget. Cash expected in and received stays under <b>Inflow by client</b> and the <b>Fee budget</b>.</div></div>` : ""}`;
 }
@@ -3306,7 +3309,8 @@ function incRefresh(){ const Y = state.ff.year; const rows = incRows(Y); const s
   rows.forEach(r => set(`inct-${r.id}`, `<b>${moneyZ(incTot(r), 0)}</b>`)); MM.forEach(m => set(`incc-${m}`, moneyZ(rows.reduce((s, r) => s + fnum(r["M" + m]), 0), 0)));
   set("incc-o", moneyZ(rows.reduce((s, r) => s + fnum(r.OneOff), 0), 0)); set("incg", `<b>${money(rows.reduce((s, r) => s + incTot(r), 0), 0)}</b>`); }
 /* Excel import of the income sheet: Client | Services | Jan … Dec | One-off | (Total) — headings optional */
-function incMatchClient(name){ const n = lc(String(name || "").trim()); if(!n) return null; const cl = finClients();
+const budClients = () => data.clients.filter(c => locOf(c) === BL());
+function incMatchClient(name){ const n = lc(String(name || "").trim()); if(!n) return null; const cl = budClients();
   return cl.find(c => lc(c.Title) === n) || cl.find(c => lc(c.Title).startsWith(n + " ") || lc(c.Title).startsWith(n)) || (n.length >= 4 ? cl.find(c => lc(c.Title).includes(n)) : null) || null; }
 function incParse(buf){ const wb = XLSX.read(buf, { type: "array" }); const ws = wb.Sheets[wb.SheetNames[0]]; const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
   const mi = h => MONTHS.findIndex(x => lc(String(h || "")).startsWith(lc(x)));
@@ -3322,30 +3326,30 @@ function incParse(buf){ const wb = XLSX.read(buf, { type: "array" }); const ws =
     out.push({ name, client: c, svc: hits.length === 1 ? hits[0] : raw, multi: hits.length > 1, vals, one }); }
   return out; }
 function finExpView(){
-  const Y = state.ff.year; const heads = finHeads().filter(h => h !== UNCLASSIFIED || blRec(h, Y)); const ob = openingRec();
-  const prevHas = (data.blines || []).some(b => b.Kind === "Expense" && String(b.Year) === String(+Y - 1));
-  const colTot = m => heads.reduce((s, h) => s + fnum((blRec(h, Y) || {})["M" + m]), 0);
-  const isFirst = Y === FIN.start.slice(0, 4); const LK = finLocked("bl", Y);
-  return `<div class="toolbar"><select class="in" data-bind="ff.year" title="Budget year">${finYearOpts(Y)}</select><span class="small muted">${LK ? `🔒 The ${Y} budget is locked. Press <b>Edit</b> to change it.` : `Monthly budget per expense head, BHD. Type an amount and press Tab — it saves automatically. Press <b>Done</b> to lock.`}</span>
-    <div class="right">${LK ? "" : `${prevHas ? `<button class="btn" data-act="finExpCopy" data-v="${Y}">Copy ${+Y - 1} budget</button>` : ""}<button class="btn" data-act="finHeadAdd">${I.plus} Add expense head</button>`}${lockBtn("bl", Y)}</div></div>
+  const Y = state.ff.year; const L = BL(); const heads = finHeads().filter(h => h !== UNCLASSIFIED || blRec(h, Y, L)); const ob = openingRec();
+  const prevHas = (data.blines || []).some(b => b.Kind === "Expense" && blLoc(b) === L && String(b.Year) === String(+Y - 1));
+  const colTot = m => heads.reduce((s, h) => s + fnum((blRec(h, Y, L) || {})["M" + m]), 0);
+  const isFirst = L === "Bahrain" && Y === FIN.start.slice(0, 4); const LK = finLocked("bl", Y);
+  return `<div class="toolbar">${locSeg()}<select class="in" data-bind="ff.year" title="Budget year">${finYearOpts(Y)}</select><span class="small muted">${LK ? `🔒 The ${L} ${Y} budget is locked. Press <b>Edit</b> to change it.` : `Monthly budget per expense head for ${L}, ${blCur(L)}. Type an amount and press Tab — it saves automatically. Press <b>Done</b> to lock.`}</span>
+    <div class="right">${LK ? "" : `${prevHas ? `<button class="btn" data-act="finExpCopy" data-l="${L}" data-v="${Y}">Copy ${+Y - 1} budget</button>` : ""}<button class="btn" data-act="finHeadAdd">${I.plus} Add expense head</button>`}${lockBtn("bl", Y)}</div></div>
   ${isFirst ? `<div class="card"><div class="card-b"><div class="toolbar" style="margin:0"><label class="small"><b>Opening cash & bank balance on 1 ${ymLabel(FIN.start)}</b> (BHD)&nbsp; ${LK ? `<span class="lockv">${ob && ob.M01 !== "" ? money(fnum(ob.M01)) : "—"}</span>` : `<input id="fin-ob" class="in fin-cell" style="width:140px" inputmode="decimal" data-fin="ob" value="${esc(ob ? ob.M01 : "")}" placeholder="e.g. 15000">`}</label><span class="small muted">Used for the closing cash line on the Budget vs Actual report.</span></div></div></div>` : ""}
   <div class="card"><div class="tw"><table class="tbl fin fin-exp nosort ${LK ? "locked" : ""}"><thead><tr><th>Expense head</th>${MM.map(m => `<th class="num">${MONTHS[+m - 1]}</th>`).join("")}<th class="num">Total ${Y}</th><th></th></tr></thead><tbody>
-  ${heads.map((h, i) => { const r = blRec(h, Y) || {}; const tot = MM.reduce((s, m) => s + fnum(r["M" + m]), 0); const before = m => `${Y}-${m}` < FIN.start;
-    return `<tr><td class="cname nowrap">${esc(h)}</td>${MM.map(m => `<td class="num">${before(m) ? `<span class="faint">·</span>` : LK ? (fnum(r["M" + m]) ? money(fnum(r["M" + m]), 0) : `<span class="faint">–</span>`) : `<input id="bl-${i}-${m}" class="in fin-cell" inputmode="decimal" data-fin="bl" data-h="${esc(h)}" data-y="${Y}" data-m="${m}" value="${esc(r["M" + m] || "")}">`}</td>`).join("")}
-      <td class="num" id="blt-${i}"><b>${moneyZ(tot, 0)}</b></td><td class="nowrap">${LK ? "" : `<button class="btn sm ghost" title="Copy the first amount to every later month" data-act="finExpFill" data-h="${esc(h)}" data-y="${Y}">Fill →</button>`}</td></tr>`; }).join("")}
-  </tbody><tfoot><tr class="tot"><td>Total outflow budget</td>${MM.map(m => `<td class="num" id="blc-${m}">${moneyZ(colTot(m), 0)}</td>`).join("")}<td class="num" id="blg">${money(MM.reduce((s, m) => s + colTot(m), 0), 0)}</td><td></td></tr></tfoot></table></div>
+  ${heads.map((h, i) => { const r = blRec(h, Y, L) || {}; const tot = MM.reduce((s, m) => s + fnum(r["M" + m]), 0); const before = m => `${Y}-${m}` < FIN.start;
+    return `<tr><td class="cname nowrap">${esc(h)}</td>${MM.map(m => `<td class="num">${before(m) ? `<span class="faint">·</span>` : LK ? (fnum(r["M" + m]) ? money(fnum(r["M" + m]), 0) : `<span class="faint">–</span>`) : `<input id="bl-${i}-${m}" class="in fin-cell" inputmode="decimal" data-fin="bl" data-l="${L}" data-h="${esc(h)}" data-y="${Y}" data-m="${m}" value="${esc(r["M" + m] || "")}">`}</td>`).join("")}
+      <td class="num" id="blt-${i}"><b>${moneyZ(tot, 0)}</b></td><td class="nowrap">${LK ? "" : `<button class="btn sm ghost" title="Copy the first amount to every later month" data-act="finExpFill" data-l="${L}" data-h="${esc(h)}" data-y="${Y}">Fill →</button>`}</td></tr>`; }).join("")}
+  </tbody><tfoot><tr class="tot"><td>Total ${L} expense budget</td>${MM.map(m => `<td class="num" id="blc-${m}">${moneyZ(colTot(m), 0)}</td>`).join("")}<td class="num" id="blg">${money(MM.reduce((s, m) => s + colTot(m), 0), 0)}</td><td></td></tr></tfoot></table></div>
   <div class="card-b small muted">Expense heads come from <code>config.js</code> (<i>expenseHeads</i>); heads added here or used in the cash book are listed too. Budget months before ${ymLabel(FIN.start)} are not tracked.</div></div>`;
 }
-function finExpRefresh(){ const Y = state.ff.year; const heads = finHeads().filter(h => h !== UNCLASSIFIED || blRec(h, Y)); const set = (id, v) => { const el = document.getElementById(id); if(el) el.innerHTML = v; };
-  let g = 0; heads.forEach((h, i) => { const r = blRec(h, Y) || {}; set(`blt-${i}`, `<b>${moneyZ(MM.reduce((s, m) => s + fnum(r["M" + m]), 0), 0)}</b>`); });
-  MM.forEach(m => { const t = heads.reduce((s, h) => s + fnum((blRec(h, Y) || {})["M" + m]), 0); g += t; set(`blc-${m}`, moneyZ(t, 0)); }); set("blg", money(g, 0)); }
+function finExpRefresh(){ const Y = state.ff.year; const L = BL(); const heads = finHeads().filter(h => h !== UNCLASSIFIED || blRec(h, Y, L)); const set = (id, v) => { const el = document.getElementById(id); if(el) el.innerHTML = v; };
+  let g = 0; heads.forEach((h, i) => { const r = blRec(h, Y, L) || {}; set(`blt-${i}`, `<b>${moneyZ(MM.reduce((s, m) => s + fnum(r["M" + m]), 0), 0)}</b>`); });
+  MM.forEach(m => { const t = heads.reduce((s, h) => s + fnum((blRec(h, Y, L) || {})["M" + m]), 0); g += t; set(`blc-${m}`, moneyZ(t, 0)); }); set("blg", money(g, 0)); }
 
 /* ---------- saving (serialised per record so fast typing never creates duplicates) ---------- */
 const finQ = {};
 function finQueue(key, fn){ const p = (finQ[key] || Promise.resolve()).then(fn, fn); finQ[key] = p.catch(() => {}); return p; }
-function blSave(head, year, patch){
-  return finQueue(`bl|${lc(head)}|${year}`, async () => { const r = blRec(head, year);
-    await saveRec("blines", r ? r.id : null, Object.assign(r ? {} : { Title: head, Kind: "Expense", Head: head, Year: String(year) }, patch, { UpdatedBy: me.email, UpdatedOn: nowISO() })); }); }
+function blSave(head, year, patch, loc = "Bahrain"){
+  return finQueue(`bl|${loc}|${lc(head)}|${year}`, async () => { const r = blRec(head, year, loc);
+    await saveRec("blines", r ? r.id : null, Object.assign(r ? {} : { Title: head, Kind: "Expense", Head: head, Year: String(year), Loc: loc }, patch, { UpdatedBy: me.email, UpdatedOn: nowISO() })); }); }
 function obSave(v){ return finQueue("ob", async () => { const r = openingRec(); await saveRec("blines", r ? r.id : null, Object.assign(r ? {} : { Title: "Opening cash & bank", Kind: "Opening", Head: "Opening cash & bank", Year: FIN.start.slice(0, 4) }, { M01: v, UpdatedBy: me.email, UpdatedOn: nowISO() })); }); }
 document.addEventListener("change", e => { const t = e.target; if(t.dataset && t.dataset.act === "finTermsPick"){ const h = document.getElementById("finDueHint"); if(h) h.textContent = dueRuleText(t.value); } });
 async function vatRegSave(v){ if(!canFin()) return; await finQueue("vatreg", async () => { const r = vatRegRec();
@@ -3360,7 +3364,7 @@ document.addEventListener("change", async e => {
   const raw = String(t.value || "").trim(); const v = raw === "" ? "" : (k === "chk" || k === "ob") ? String(r3(fnum(raw))) : r3s(fnum(raw)); /* a balance of 0 is a real balance, not blank */ if(raw !== "" && !isFinite(parseFloat(raw.replace(/[,\s]/g, "")))){ toast("Enter a number", true); return; }
   t.value = v;
   try {
-    if(k === "bl"){ const { h, y, m } = t.dataset; const r = blRec(h, y); if(r && String(r["M" + m] || "") === v) return; await blSave(h, y, { ["M" + m]: v }); finExpRefresh(); }
+    if(k === "bl"){ const { h, y, m, l } = t.dataset; const r = blRec(h, y, l); if(r && String(r["M" + m] || "") === v) return; await blSave(h, y, { ["M" + m]: v }, l); finExpRefresh(); }
     if(k === "ob"){ await obSave(v); }
     if(k === "inc"){ const r = data.blines.find(b => b.id === t.dataset.id); const fld = t.dataset.f; if(!r || String(r[fld] || "") === v) return; state.ff.ul.inc = String(r.Year); await incSave(r.id, { [fld]: v }); incRefresh(); }
     if(k === "bl" || k === "ob") state.ff.ul.bl = k === "bl" ? t.dataset.y : FIN.start.slice(0, 4);
@@ -3372,24 +3376,24 @@ document.addEventListener("change", async e => {
 
 /* ---------- modals ---------- */
 MODALS.incForm = ({ id, cid, name }) => { const r = id ? data.blines.find(b => b.id === id) : null; const Y = String(state.ff.year); const selC = r ? r.ClientId : cid || "";
-  const cl = finClients().filter(c => !isDeact(c) || c.id === selC).sort((a, b) => a.Title.localeCompare(b.Title));
+  const cl = budClients().filter(c => !isDeact(c) || c.id === selC).sort((a, b) => a.Title.localeCompare(b.Title));
   const used = new Set(incRows(Y).filter(x => (selC ? x.ClientId === selC : lc(x.Title) === lc(name || "")) && (!r || x.id !== r.id)).map(x => x.Head));
   const c0 = selC ? clientById(selC) : null; const sugg = (c0 ? servicesOf(c0).map(incSvcFrom) : []).find(v => !used.has(v)) || INC_SVCS.find(v => !used.has(v));
   const pat = [["", "— enter in the grid —"], ["m", "Every month"], ["q1", "Quarterly: Jan, Apr, Jul, Oct"], ["q2", "Quarterly: Feb, May, Aug, Nov"], ["q3", "Quarterly: Mar, Jun, Sep, Dec"], ...MM.map(m => ["y" + m, "Once a year in " + MONTHS[+m - 1]])];
-  return `<form class="modal" style="max-width:720px" data-form="inc" data-id="${id || ""}">${mHead((r ? "Edit" : "Add") + " income line · " + esc(Y))}<div class="mb"><div class="form">
+  return `<form class="modal" style="max-width:720px" data-form="inc" data-id="${id || ""}">${mHead((r ? "Edit" : "Add") + " income line · " + BL() + " " + esc(Y))}<div class="mb"><div class="form">
     <label>Client<select class="in" name="ClientId"><option value="">— Other (type the name) —</option>${cl.map(c => `<option value="${c.id}" ${selC === c.id ? "selected" : ""}>${esc(c.Title)}</option>`).join("")}</select></label>
     <label>Service<select class="in" name="Svc">${INC_SVCS.map(v => `<option ${(r ? r.Head === v : v === sugg) ? "selected" : ""} ${used.has(v) ? "disabled" : ""}>${v}${used.has(v) ? " (already budgeted)" : ""}</option>`).join("")}</select></label>
     <label class="full">Name (only if Other)<input class="in" name="Name" value="${r && !r.ClientId ? esc(r.Title) : !selC && name ? esc(name) : ""}" placeholder="e.g. a prospective client"></label>
-    ${r ? "" : `<label>Fee per billing (BHD, excl. VAT)<input class="in" name="Amt" inputmode="decimal" placeholder="e.g. 180"></label><label>Billed<select class="in" name="Pat">${pat.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
-    <label>One-off / annual fee (BHD)<input class="in" name="OneOff" inputmode="decimal" placeholder="optional"></label>`}
+    ${r ? "" : `<label>Fee per billing (${blCur()}, excl. VAT)<input class="in" name="Amt" inputmode="decimal" placeholder="e.g. 180"></label><label>Billed<select class="in" name="Pat">${pat.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
+    <label>One-off / annual fee (${blCur()})<input class="in" name="OneOff" inputmode="decimal" placeholder="optional"></label>`}
   </div><p class="small muted">One line per client and service. Add the client's other services as separate lines.</p></div><div class="mf"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri">Save</button></div></form>`; };
 SUBMIT.inc = async (form, o) => { const id = form.dataset.id; const Y = String(state.ff.year); const c = o.ClientId ? clientById(o.ClientId) : null;
   const name = c ? c.Title : String(o.Name || "").trim(); if(!name) return toast("Pick a client or type a name", true); const head = o.Svc;
   if(incRows(Y).some(x => x.id !== id && (c ? x.ClientId === c.id : !x.ClientId && lc(x.Title) === lc(name)) && x.Head === head)) return toast(`${name} already has a ${head} line in ${Y}`, true);
-  const f = { Title: name, Head: head, ClientId: c ? c.id : "", Kind: "Income", Year: Y, UpdatedBy: me.email, UpdatedOn: nowISO() };
+  const f = { Title: name, Head: head, ClientId: c ? c.id : "", Kind: "Income", Year: Y, Loc: BL(), UpdatedBy: me.email, UpdatedOn: nowISO() };
   if(!id){ const a = r3s(fnum(o.Amt)); const P = o.Pat || ""; MM.forEach((m, i) => { const on = P === "m" || (P[0] === "q" && (i % 3) === (+P[1] - 1)) || P === "y" + m; f["M" + m] = a && on ? a : ""; }); f.OneOff = r3s(fnum(o.OneOff)); }
-  state.ff.ul.inc = Y; await saveRec("blines", id || null, f); await logAct(id ? "Income budget line updated" : "Income budget line added", c, `${Y} · ${name} · ${head}`); closeModal(); render(); toast("Saved"); };
-MODALS.incImport = () => { const P = state.incImp; return `<div class="modal wide">${mHead("Import income budget · " + esc(state.ff.year))}<div class="mb">
+  state.ff.ul.inc = Y; await saveRec("blines", id || null, f); await logAct(id ? "Income budget line updated" : "Income budget line added", c, `${BL()} ${Y} · ${name} · ${head}`); closeModal(); render(); toast("Saved"); };
+MODALS.incImport = () => { const P = state.incImp; return `<div class="modal wide">${mHead("Import income budget · " + BL() + " " + esc(state.ff.year))}<div class="mb">
     <p class="muted" style="margin-top:0">Pick your Excel sheet. Expected columns: <b>Client</b>, <b>Service</b> (one per line), <b>Jan … Dec</b>, then an optional <b>One-off / annual</b> column (a Total column is ignored). Headings are optional — without them the columns are read in that order. Lines already in ${esc(state.ff.year)} with the same client and services are updated; others are added.</p>
     <input type="file" id="incFile" accept=".xlsx,.xls,.csv" class="in" style="max-width:420px"> <button type="button" class="btn" data-act="incRead">Check file</button>
     ${P ? `<div class="tw" style="margin-top:14px"><table class="tbl nosort"><thead><tr><th>In the file</th><th>Matched client</th><th>Services</th>${MM.map(m => `<th class="num">${MONTHS[+m - 1]}</th>`).join("")}<th class="num">One-off</th><th class="num">Total</th></tr></thead><tbody>
@@ -3486,7 +3490,7 @@ MODALS.finHead = () => `<form class="modal" style="max-width:440px" data-form="f
   <p class="small muted">To make it permanent for everyone, also add it to <i>expenseHeads</i> in config.js. A head stays listed as long as it has a budget or payments.</p></div>
   <div class="mf"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri">Add</button></div></form>`;
 SUBMIT.finHead = async (form, o) => { const h = String(o.Head || "").trim(); if(!h) return; if(finHeads().some(x => lc(x) === lc(h))) return toast("That head already exists", true);
-  await blSave(h, state.ff.year, {}); closeModal(); render(); toast(`Added “${h}”`); };
+  await blSave(h, state.ff.year, {}, BL()); closeModal(); render(); toast(`Added “${h}”`); };
 
 /* ---------- Excel: import cash book / fee sheet, export report ---------- */
 const CASH_COLS = ["Date", "Type", "Client", "Service", "Expense Head", "Description", "Amount (incl. VAT)", "VAT", "Mode", "Reference", "Notes"];
@@ -3638,30 +3642,31 @@ Object.assign(ACT, {
   finRcptsFilter: d => { const m = state.modals[state.modals.length - 1]; if(m && m.type === "finRcpts"){ m.props.arOnly = d.v === "1"; renderModals(); } },
   finCashDel: d => { const x = data.cash.find(r => r.id === d.id); if(!x) return; openModal("confirm", { text: `Delete this ${x.Dir === "In" ? "receipt" : "payment"} of <b>BHD ${money(fnum(x.Amount))}</b> dated ${fmtDate(x.Date)}?`, onYes: async () => { await removeRec("cash", x.id); state.modals = state.modals.filter(m => m.type !== "finCash"); await logAct(x.Dir === "In" ? "Receipt deleted" : "Payment deleted", clientById(x.ClientId) || null, `BHD ${money(fnum(x.Amount))} dated ${fmtDate(x.Date)}${x.Ref ? " · " + x.Ref : ""}`); toast("Entry deleted"); } }); },
   finHeadAdd: () => openModal("finHead"),
+  finLoc: d => { state.ff.bloc = d.v; state.ff.ul.bl = ""; state.ff.ul.inc = ""; render(); },
   incEdit: d => openModal("incForm", { id: d.id, cid: d.c, name: d.n }),
   incDel: d => { const r = data.blines.find(b => b.id === d.id); openModal("confirm", { text: `Remove <b>${esc(r.Title)}</b>${r.Head ? " (" + esc(r.Head) + ")" : ""} from the ${esc(r.Year)} income budget?`, onYes: async () => { await removeRec("blines", r.id); await logAct("Income budget line removed", r.ClientId ? clientById(r.ClientId) : null, `${r.Year} · ${r.Title}`); render(); } }); },
   incFill: async d => { const r = data.blines.find(b => b.id === d.id); state.ff.ul.inc = String(r.Year); const first = MM.find(m => fnum(r["M" + m])); if(!first) return toast("Type the amount in the first month, then use Fill →", true);
     const patch = {}; MM.filter(m => m > first).forEach(m => patch["M" + m] = r["M" + first]); await incSave(r.id, patch); render(); toast(`${r.Title}: ${money(fnum(r["M" + first]), 0)} filled to Dec`); },
   incCopy: async d => { const Y = String(d.v), P = String(+Y - 1); state.ff.ul.inc = Y; const src = incRows(P); let n = 0;
-    await withBusy(async () => { for(const r of src){ await store.create("blines", Object.assign({ Title: r.Title, Head: r.Head, ClientId: r.ClientId || "", Kind: "Income", Year: Y, OneOff: r.OneOff || "", UpdatedBy: me.email, UpdatedOn: nowISO() }, Object.fromEntries(MM.map(m => ["M" + m, r["M" + m] || ""])))).then(x => data.blines.push(x)); n++; } });
+    await withBusy(async () => { for(const r of src){ await store.create("blines", Object.assign({ Title: r.Title, Head: r.Head, ClientId: r.ClientId || "", Kind: "Income", Year: Y, Loc: BL(), OneOff: r.OneOff || "", UpdatedBy: me.email, UpdatedOn: nowISO() }, Object.fromEntries(MM.map(m => ["M" + m, r["M" + m] || ""])))).then(x => data.blines.push(x)); n++; } });
     await logAct("Income budget copied", null, `${P} → ${Y}: ${n} lines`); render(); toast(`${n} lines copied from ${P}`); },
   incImport: () => { state.incImp = null; openModal("incImport"); },
   incRead: async () => { const f = $("#incFile") && $("#incFile").files[0]; if(!f) return toast("Choose the Excel file first", true); if(!window.XLSX) return toast("Excel library still loading — try again in a moment", true);
     try { state.incImp = incParse(new Uint8Array(await f.arrayBuffer())); if(!state.incImp.length) toast("No lines with amounts found in the first sheet", true); } catch(e){ toast("Couldn't read the file: " + (e.message || e), true); } renderModals(); },
   incApply: async () => { const Y = String(state.ff.year); const P = state.incImp || []; let add = 0, upd = 0; state.ff.ul.inc = Y;
-    await withBusy(async () => { for(const x of P){ const name = x.client ? x.client.Title : x.name; const f = Object.assign({ Title: name, Head: x.svc, ClientId: x.client ? x.client.id : "", Kind: "Income", Year: Y, OneOff: x.one, UpdatedBy: me.email, UpdatedOn: nowISO() }, x.vals);
+    await withBusy(async () => { for(const x of P){ const name = x.client ? x.client.Title : x.name; const f = Object.assign({ Title: name, Head: x.svc, ClientId: x.client ? x.client.id : "", Kind: "Income", Year: Y, Loc: BL(), OneOff: x.one, UpdatedBy: me.email, UpdatedOn: nowISO() }, x.vals);
       const old = incRows(Y).find(r => lc(r.Title) === lc(name) && lc(r.Head || "") === lc(x.svc));
       if(old){ await store.update("blines", old.id, f); Object.assign(old, cleanFields("blines", f)); upd++; } else { data.blines.push(await store.create("blines", f)); add++; } } });
     await logAct("Income budget imported", null, `${Y}: ${add} added, ${upd} updated`); state.incImp = null; closeModal(); render(); toast(`Income budget ${Y}: ${add} added, ${upd} updated`); },
   incExport: () => { if(!window.XLSX) return toast("Excel library still loading — try again in a moment", true); const Y = state.ff.year; const rows = incRows(Y);
     const aoa = [["Client", "Services", ...MONTHS, "One-off", "Total"], ...rows.map(r => [r.Title, r.Head || "", ...MM.map(m => fnum(r["M" + m]) || null), fnum(r.OneOff) || null, incTot(r)]),
       ["Total", "", ...MM.map(m => rows.reduce((s, r) => s + fnum(r["M" + m]), 0)), rows.reduce((s, r) => s + fnum(r.OneOff), 0), rows.reduce((s, r) => s + incTot(r), 0)]];
-    const wb = XLSX.utils.book_new(); const ws = XLSX.utils.aoa_to_sheet(aoa); ws["!cols"] = [{ wch: 30 }, { wch: 26 }, ...MM.map(() => ({ wch: 9 })), { wch: 10 }, { wch: 11 }]; XLSX.utils.book_append_sheet(wb, ws, "Income " + Y); XLSX.writeFile(wb, `Vinpro-Income-Budget-${Y}.xlsx`); },
-  finExpFill: async d => { state.ff.ul.bl = String(d.y || d.v); const r = blRec(d.h, d.y) || {}; const months = MM.filter(m => `${d.y}-${m}` >= FIN.start); const first = months.find(m => fnum(r["M" + m]));
+    const wb = XLSX.utils.book_new(); const ws = XLSX.utils.aoa_to_sheet(aoa); ws["!cols"] = [{ wch: 30 }, { wch: 26 }, ...MM.map(() => ({ wch: 9 })), { wch: 10 }, { wch: 11 }]; XLSX.utils.book_append_sheet(wb, ws, BL() + " " + Y); XLSX.writeFile(wb, `Vinpro-Income-Budget-${BL()}-${Y}.xlsx`); },
+  finExpFill: async d => { state.ff.ul.bl = String(d.y || d.v); const L = d.l || "Bahrain"; const r = blRec(d.h, d.y, L) || {}; const months = MM.filter(m => `${d.y}-${m}` >= FIN.start); const first = months.find(m => fnum(r["M" + m]));
     if(!first) return toast("Type the monthly amount in the first month, then use Fill →", true); const v = r["M" + first]; const patch = {}; months.filter(m => m > first).forEach(m => patch["M" + m] = v);
-    await blSave(d.h, d.y, patch); render(); toast(`${d.h}: BHD ${money(fnum(v))} filled to Dec`); },
-  finExpCopy: d => { state.ff.ul.bl = String(d.y || d.v); const Y = String(d.v), P = String(+Y - 1); const src = data.blines.filter(b => b.Kind === "Expense" && String(b.Year) === P);
-    openModal("confirm", { text: `Copy the ${P} monthly budget of <b>${src.length}</b> expense heads into ${Y}? Months already filled in ${Y} are overwritten.`, onYes: async () => { for(const b of src){ const patch = {}; MM.forEach(m => patch["M" + m] = b["M" + m] || ""); await blSave(b.Head, Y, patch); } toast(`Copied ${src.length} heads into ${Y}`); } }); },
+    await blSave(d.h, d.y, patch, L); render(); toast(`${d.h}: ${blCur(L)} ${money(fnum(v))} filled to Dec`); },
+  finExpCopy: d => { state.ff.ul.bl = String(d.y || d.v); const Y = String(d.v), P = String(+Y - 1); const L = d.l || "Bahrain"; const src = data.blines.filter(b => b.Kind === "Expense" && blLoc(b) === L && String(b.Year) === P);
+    openModal("confirm", { text: `Copy the ${P} monthly budget of <b>${src.length}</b> expense heads into ${Y}? Months already filled in ${Y} are overwritten.`, onYes: async () => { for(const b of src){ const patch = {}; MM.forEach(m => patch["M" + m] = b["M" + m] || ""); await blSave(b.Head, Y, patch, L); } toast(`Copied ${src.length} ${L} heads into ${Y}`); } }); },
   finImport: d => { state.finImp = null; openModal("finImport", { kind: d.v }); },
   finImpRead: async d => { const f = $("#finFile") && $("#finFile").files[0]; if(!f) return toast("Choose the Excel file first", true); if(!needXlsx()) return;
     try { const buf = await f.arrayBuffer(); const rows = d.v === "cash" ? finParseCash(buf) : finParseFees(buf); state.finImp = { kind: d.v, file: f.name, rows }; if(!rows.length) toast(`No rows found — the first sheet needs a header row with ${d.v === "cash" ? "“Date”" : "“Client”"}`, true); }
