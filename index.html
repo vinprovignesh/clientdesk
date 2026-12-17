@@ -725,10 +725,10 @@ const AUDIT_BH_MAP = {"Not started":"Not Started","Engagement / Planning":"Pre A
 function auditStatuses(c){ return locOf(c) === "Bahrain" ? AUDIT_STATUSES_BH : AUDIT_STATUSES; }
 function auditSt(c, r){ const s = (r && r.Status) || ""; if(locOf(c) === "Bahrain") return AUDIT_BH_MAP[s] || s || "Not Started"; return s || "Not started"; }
 const MW_SERVICES = ["Accounting", "Consultancy"];
-const MW_STATUSES = ["Not started","Data requested","Data received","In progress","Under review","Awaiting client","Completed","Not applicable"];
+const MW_STATUSES = ["Not started","Data requested","Data received","In progress","Awaiting client clarification","Under review","Completed","Not applicable"];
 const MW_DONE = new Set(["Completed","Not applicable"]);
-const MW_COLOR = {"Not started":"grey","Data requested":"amber","Data received":"blue","In progress":"blue","Under review":"purple","Awaiting client":"amber","Completed":"green","Not applicable":"grey"};
-const MW_SHORT = {"Not started":"—","Data requested":"Req","Data received":"Rcvd","In progress":"WIP","Under review":"Review","Awaiting client":"Client","Completed":"Done","Not applicable":"N/A"};
+const MW_COLOR = {"Not started":"grey","Data requested":"amber","Data received":"blue","In progress":"blue","Under review":"purple","Awaiting client clarification":"amber","Completed":"green","Not applicable":"grey"};
+const MW_SHORT = {"Not started":"—","Data requested":"Req","Data received":"Rcvd","In progress":"WIP","Under review":"Review","Awaiting client clarification":"Client","Completed":"Done","Not applicable":"N/A"};
 const MW_START = /^\d{4}-\d{2}$/.test(CFG.monthlyTrackingStart || "") ? CFG.monthlyTrackingStart : "2026-09";
 const ACCT_DUE_DAY = +CFG.accountingDueDay || 15;
 const ANNUAL_ACCT_MONTHS = +CFG.annualAccountingDueMonths || 3;
@@ -1150,7 +1150,8 @@ async function logAct(action, client, details){
   const tmp = Object.assign({ id: "tmp-" + uid() }, rec); data.activity.push(tmp);
   store.create("activity", rec).then(r => { if(r) Object.assign(tmp, r); }).catch(e => console.warn("log failed", e)); /* not awaited — saving stays one round trip */
 }
-async function reload(){ await withBusy(async () => { data = await store.loadAll(); me.role = roleOf(me.email); }); render(); renderModals(); toast("Data refreshed"); }
+function normData(){ for(const r of data.mw || []) if(r.Status === "Awaiting client") r.Status = "Awaiting client clarification"; }
+async function reload(){ await withBusy(async () => { data = await store.loadAll(); normData(); me.role = roleOf(me.email); }); render(); renderModals(); toast("Data refreshed"); }
 
 /* ============================================================
    RENDER — SHELL
@@ -3607,7 +3608,7 @@ function errorScreen(title, msg){
 }
 async function start(){
   if(DEMO){
-    store = new DemoStore(); await store.init(); data = await store.loadAll();
+    store = new DemoStore(); await store.init(); data = await store.loadAll(); normData();
     const want = QS.get("as"); const emp = data.employees.find(e => lc(e.Email) === lc(want)) || data.employees[0];
     me = { email: emp.Email, name: emp.Title.replace(/\s*\(sample\)/, ""), role: null }; me.role = roleOf(me.email); render(); return;
   }
@@ -3632,7 +3633,7 @@ async function start(){
       await new Promise(resolve => { $("#prov").onclick = async () => { $("#prov").disabled = true; try { await store.provision(n => $("#provMsg").textContent = "Creating " + n + "…"); resolve(); } catch(e){ errorScreen("Setup failed", e.message); } }; });
     }
     try { await store.ensureColumns(); } catch(e){ console.warn("Column check failed", e); }
-    data = await store.loadAll();
+    data = await store.loadAll(); normData();
     me.role = roleOf(me.email);
     if(me.role === "Admin" && !data.employees.some(e => lc(e.Email) === me.email)){
       const r = await store.create("employees", { Title: me.name, Email: me.email, Role: "Admin", Active: "Yes" }); data.employees.push(r);
