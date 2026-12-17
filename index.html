@@ -651,6 +651,12 @@ table.tbl tr.net td,.fsheet tr.net td.pl{background:color-mix(in srgb,var(--vt-a
 .fin-inc th,.fin-inc td{padding:6px 3px!important;font-size:12.5px}.fin-inc th:first-child,.fin-inc td:first-child{padding-left:12px!important}.fin-inc .fin-cell{width:54px!important;padding:5px 3px!important;font-size:12.5px;text-align:right}.fin-inc td.cname{max-width:160px;min-width:112px;white-space:normal}.fin-inc td.small{max-width:105px}.fin-inc .icon-btn{padding:2px}.inc-grp td{background:var(--panel-2)!important;padding:8px 12px!important;border-top:2px solid var(--line)}.inc-grp .btn{margin-left:6px}.fin-inc td.inc-svc{padding-left:22px!important;font-weight:600}.inc-acts{display:flex;gap:2px;align-items:center;margin-top:3px;opacity:.55}.fin-inc tr:hover .inc-acts{opacity:1}.fin-inc .btn.sm{padding:3px 6px}.fin-inc .inc-fill{font-size:11px;padding:2px 6px}
 .svc-picks{display:flex;flex-wrap:wrap;gap:8px}.svc-picks .pick{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;color:var(--ink);cursor:pointer}
 .mh .ccode.hdr{background:rgba(255,255,255,.16);color:#fff;font-size:12px;margin:0}.ccode{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--accent-ink);background:var(--brand-soft);border-radius:6px;padding:1px 7px;margin-top:3px;font-variant-numeric:tabular-nums}
+
+/* client list: compact so every column fits without sideways scrolling */
+.cl-t th,.cl-t td{padding-left:8px;padding-right:8px}
+.cl-t td{white-space:normal}.cl-t td .cname{white-space:normal}
+.cl-t .tag,.cl-t .chip{margin:1px 2px 1px 0}.cl-t .tag{font-size:11px;padding:1px 6px}
+.cl-t td:nth-last-child(2),.cl-t td:nth-last-child(3){max-width:190px}
 </style>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.27.0/lib/msal-browser.min.js"></script>
@@ -1579,7 +1585,7 @@ VIEWS.clients = () => {
     (!f.crMonth || String(c.CRExpiry || "").slice(0, 7) === f.crMonth) &&
     (!q || [c.Title, c.ClientCode, c.CRNo, c.ContactName, c.ContactNo, c.VATNo, c.CTNo].some(v => lc(v).includes(q))));
   const credsBy = {}; data.creds.forEach(x => (credsBy[x.ClientId] = credsBy[x.ClientId] || []).push(x.Title));
-  const SK = { Title: c => lc(c.Title), Location: c => locOf(c), CRNo: c => { const m = /\d+/.exec(c.CRNo || ""); return m ? m[0].padStart(12, "0") + lc(c.CRNo) : "~"; }, CRExpiry: c => c.CRExpiry || "9999", Contact: c => lc(c.ContactName) || "~",
+  const SK = { Code: c => c.ClientCode ? c.ClientCode.replace(/\d+$/, d => d.padStart(6, "0")) : "~", Title: c => lc(c.Title), Location: c => locOf(c), CRNo: c => { const m = /\d+/.exec(c.CRNo || ""); return m ? m[0].padStart(12, "0") + lc(c.CRNo) : "~"; }, CRExpiry: c => c.CRExpiry || "9999", Contact: c => lc(c.ContactName) || "~",
     Services: c => servicesOf(c).length ? servicesOf(c).join(", ") : "~", VATCycle: c => c.VATCycle ? (CYCLES[c.VATCycle] ? CYCLES[c.VATCycle].short : c.VATCycle) : "~",
     Logins: c => (credsBy[c.id] || []).length, Deact: c => isDeact(c) ? 1 : 0 };
   const kf = SK[f.sk] || SK.Title; list = list.slice().sort((a, b) => { const x = kf(a), y = kf(b); return (x < y ? -1 : x > y ? 1 : lc(a.Title).localeCompare(lc(b.Title))) * f.sd; });
@@ -1600,12 +1606,12 @@ VIEWS.clients = () => {
     </div>
   </div>
   ${f.crMonth ? `<div class="banner info"><b>CR / licence expiring in ${ymLabel(f.crMonth)}</b> — ${list.length} client${list.length === 1 ? "" : "s"} <button class="btn sm" data-act="clearCrMonth" style="margin-left:auto">✕ Show all clients</button></div>` : ""}
-  <div class="card"><div class="tw"><table class="tbl"><thead><tr>
+  <div class="card"><div class="tw"><table class="tbl cl-t"><thead><tr>
     ${isMgr() ? `<th style="width:30px"><input type="checkbox" data-act="selAll" ${allSel ? "checked" : ""} aria-label="Select all"></th>` : ""}
-    ${th("Title", "Client")}${th("Location", "Location")}${th("CRNo", "CR / Licence")}${th("CRExpiry", "Expiry")}${th("Contact", "Contact")}${th("Services", "Services")}${th("Logins", "Logins")}${isAdmin() ? th("Deact", "Deactivated", 'title="Admin only"') : ""}</tr></thead><tbody>
+    ${th("Code", "Code")}${th("Title", "Client")}${th("Location", "Loc.")}${th("CRNo", "CR / Licence")}${th("CRExpiry", "Expiry")}${th("Contact", "Contact")}${th("Services", "Services")}${th("Logins", "Logins")}${isAdmin() ? th("Deact", "Deact.", 'title="Deactivated — Admin only"') : ""}</tr></thead><tbody>
     ${list.map(c => { const cr = crInfo(c); return `<tr class="click" data-act="openClient" data-id="${c.id}">
       ${isMgr() ? `<td data-stop="1"><input type="checkbox" data-act="sel" data-id="${c.id}" ${sel.has(c.id) ? "checked" : ""} aria-label="Select"></td>` : ""}
-      <td><span class="cname">${esc(c.Title)}</span>${c.Status && c.Status !== "Active" ? ` ${chip("grey", esc(c.Status))}` : ""}${c.ClientCode ? `<div>${codeTag(c)}</div>` : ""}</td>
+      <td class="nowrap">${codeTag(c) || `<span class="faint small">—</span>`}</td><td><span class="cname">${esc(c.Title)}</span>${c.Status && c.Status !== "Active" ? ` ${chip("grey", esc(c.Status))}` : ""}</td>
       <td>${locTag(c)}</td><td class="nowrap">${esc(c.CRNo)}</td><td>${chip(cr.cls, cr.txt)}</td>
       <td class="small">${esc(c.ContactName)}${c.ContactNo ? `<div class="faint nowrap">${esc(phoneOf(c))}</div>` : ""}</td>
       <td>${serviceTags(c) || `<span class="soon small">Not set</span>`}</td>
